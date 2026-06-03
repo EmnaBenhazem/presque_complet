@@ -138,7 +138,6 @@ export function MLReussite({ defaultData = {} }) {
     taux_absence_moyen: defaultData.taux_absence_moyen ?? 8,
     ratio_etud_ens:     defaultData.ratio_etud_ens     ?? 25,
     budget_par_etud:    defaultData.budget_par_etud    ?? 4500,
-    nb_labos:           defaultData.nb_labos           ?? 12,
     taux_rotation_ens:  defaultData.taux_rotation_ens  ?? 8,
     region:             defaultData.region             ?? 'Tunis',
     type_etablissement: defaultData.type_etablissement ?? 'ISET',
@@ -219,7 +218,6 @@ export function MLReussite({ defaultData = {} }) {
               { k: 'taux_absence_moyen', label: 'Taux absence moyen (%)', type: 'number' },
               { k: 'ratio_etud_ens',     label: 'Ratio étudiants/ens.',   type: 'number' },
               { k: 'budget_par_etud',    label: 'Budget / étudiant (DT)', type: 'number' },
-              { k: 'nb_labos',           label: 'Nb laboratoires',        type: 'number' },
               { k: 'taux_rotation_ens',  label: 'Rotation enseignants (%)', type: 'number' },
             ].map(({ k, label, type }) => (
               <Grid item xs={6} key={k}>
@@ -1795,12 +1793,12 @@ export function MLSection({ modeles = ['m1', 'm2', 'm3'], defaultData = {} }) {
           </Grid>
         )}
         {modeles.includes('m2') && (
-          <Grid item xs={12}>
+          <Grid item xs={12} md={modeles.includes('m3') && !modeles.includes('m1') ? 6 : 12}>
             <MLRisque defaultData={defaultData.m2 || {}} />
           </Grid>
         )}
         {modeles.includes('m3') && (
-          <Grid item xs={12}>
+          <Grid item xs={12} md={modeles.includes('m2') && !modeles.includes('m1') ? 6 : 12}>
             <MLPerformance defaultData={defaultData.m3 || {}} />
           </Grid>
         )}

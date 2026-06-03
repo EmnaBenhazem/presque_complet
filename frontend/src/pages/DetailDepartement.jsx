@@ -403,7 +403,7 @@ const DetailDepartement = () => {
           taux_reussite_an1: an1, taux_reussite_an2: an2,
           taux_absence_moyen: mlStats.taux_absence ?? 15.0,
           ratio_etud_ens: 18, budget_par_etud: 5000,
-          nb_labos: 5, taux_rotation_ens: 8.0,
+          taux_rotation_ens: 8.0,
           region: departement?.nom_region || 'Grand Tunis',
           type_etablissement: 'Université',
         });

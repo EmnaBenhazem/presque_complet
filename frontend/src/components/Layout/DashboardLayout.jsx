@@ -9,7 +9,7 @@ import {
 } from '@mui/material';
 import {
   Menu as MenuIcon, Logout,
-  Person, ChevronLeft, Message, Settings,
+  Person, ChevronLeft, Assessment, Settings,
 } from '@mui/icons-material';
 import { keyframes } from '@mui/material';
 import NotificationSystem from '../NotificationSystem';
@@ -113,7 +113,6 @@ export default function DashboardLayout() {
     directeur: [
       { text: "Vue d'ensemble",     icon: '📊', path: '/dashboard/directeur' },
       { text: 'Départements',       icon: '🏛️', path: '/dashboard/directeur/departements' },
-      { text: 'Utilisateurs',       icon: '👥', path: '/dashboard/directeur/users' },
       { text: 'Étudiants à risque', icon: '⚠️', path: '/dashboard/directeur/etudiants-risque' },
       { text: 'Analytics',          icon: '📈', path: '/dashboard/admin/analytics' },
       { text: 'Rapports',           icon: '📋', path: '/dashboard/admin/rapports' },
@@ -128,7 +127,7 @@ export default function DashboardLayout() {
       { text: 'Absences',    icon: '📋', path: '/dashboard/enseignant/absences' },
       { text: 'Historique',  icon: '🎓', path: '/dashboard/enseignant/historique' },
       { text: 'Analyses',    icon: '📈', path: '/analyses'             },
-      { text: 'Messages',    icon: '💬', path: '/messages'             },
+      { text: 'Rapports',    icon: '📑', path: '/rapports'             },
       { text: 'Mon Profil',  icon: '👨‍🏫', path: '/dashboard/profile'    },
     ],
     etudiant: [
@@ -349,7 +348,7 @@ export default function DashboardLayout() {
                 transition: 'all 0.22s',
                 '&:hover': { background: '#D6EEFF', color: C.blue, transform: 'translateY(-2px)', boxShadow: `0 4px 14px ${C.blue}20` },
               }}>
-                <Message sx={{ fontSize: 22 }} />
+                <Assessment sx={{ fontSize: 22 }} />
               </IconButton>
 
               {/* Avatar chip */}
@@ -407,7 +406,7 @@ export default function DashboardLayout() {
                 </MenuItem>
               ))}
               <Divider sx={{ my: 0.5, borderColor: C.blueL }} />
-              <MenuItem onClick={() => { setAnchorEl(null); navigate('/login'); }}
+              <MenuItem onClick={() => { setAnchorEl(null); sessionStorage.removeItem('alertesCritiquesVues'); sessionStorage.removeItem('etuRisqueVu'); navigate('/login'); }}
                 sx={{ mx: 0.5, mb: 0.5, borderRadius: '10px', fontSize: '0.88rem',
                   color: '#EF4444', '&:hover': { background: '#FFF5F5' } }}>
                 <ListItemIcon><Logout fontSize="small" sx={{ color: '#EF4444' }} /></ListItemIcon>

@@ -443,7 +443,6 @@ exports.getMLData = async (req, res) => {
       taux_absence_moyen: Math.max(0, Math.min(100, parseFloat(yr1.avg_absence) || 10)),
       ratio_etud_ens:     Math.max(1, Math.round(parseFloat(etab.ratio_etud_ens) || 25)),
       budget_par_etud:    4500,
-      nb_labos:           12,
       taux_rotation_ens:  8,
       region:             'Tunis',
       type_etablissement: etab.type_etablissement || 'ISET',

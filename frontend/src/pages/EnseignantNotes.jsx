@@ -53,14 +53,14 @@ import api from '../services/api';
 
 // ── PALETTE ────────────────────────────────────────────────────────────
 const COLORS = {
-  primary: '#1E3A8A',
-  secondary: '#3B82F6',
-  accent: '#06B6D4',
-  success: '#10B981',
-  warning: '#F59E0B',
-  danger: '#EF4444',
-  purple: '#8B5CF6',
-  bg: '#F0F4FF',
+  primary:   '#1A3A6B',
+  secondary: '#4D9FFF',
+  accent:    '#85BFFF',
+  success:   '#06D6A0',
+  warning:   '#FF6B35',
+  danger:    '#EF4444',
+  purple:    '#7B2CBF',
+  bg:        '#EAF4FF',
 };
 
 // ── STAT CARD ──────────────────────────────────────────────────────────
@@ -161,7 +161,11 @@ const NoteBadge = ({ note }) => {
 // ── MAIN COMPONENT ─────────────────────────────────────────────────────
 const EnseignantNotes = () => {
   const navigate = useNavigate();
-  const [selectedClasse, setSelectedClasse] = useState('');
+  // Cascade filter state: Spécialité → Groupe → Matière → Semestre (auto) → Type examen
+  const [selectedSpecialite, setSelectedSpecialite] = useState('');
+  const [selectedGroupe, setSelectedGroupe] = useState('');
+  const [selectedMatiere, setSelectedMatiere] = useState('');
+  const [selectedSemestre, setSelectedSemestre] = useState('');
   const [selectedEvaluation, setSelectedEvaluation] = useState('all');
   const [tabValue, setTabValue] = useState(0);
   const [searchTerm, setSearchTerm] = useState('');
@@ -170,10 +174,13 @@ const EnseignantNotes = () => {
   const [openAddDialog, setOpenAddDialog] = useState(false);
   const [loading, setLoading] = useState(true);
   const [dataLoading, setDataLoading] = useState(false);
+  const [dataLoaded, setDataLoaded] = useState(false);
   const [newEvalForm, setNewEvalForm] = useState({ nom: '', type: 'Devoir Surveillé', date: '', coef: 1 });
 
   // Data from API
-  const [classes, setClasses] = useState([]);
+  const [specialites, setSpecialites] = useState([]);
+  const [matieresForm, setMatieresForm] = useState([]);
+  const [groupesParSpec, setGroupesParSpec] = useState([]);
   const [evaluations, setEvaluations] = useState([]);
   const [etudiants, setEtudiants] = useState([]);
   const [stats, setStats] = useState({
@@ -183,106 +190,76 @@ const EnseignantNotes = () => {
     notes_manquantes: 0,
   });
 
-  // Initial load: fetch classes
+  // Initial load: fetch cascade filter data
   useEffect(() => {
-    const fetchClasses = async () => {
+    const fetchFilters = async () => {
       try {
         const response = await api.get('/enseignant/dashboard/filters');
-        const matieresForm = response.data.data.matieresForm || [];
-        
-        // Transform matieresForm to classes format
-        const classesData = matieresForm.map((m) => ({
-          id: m.id_matiere,
-          nom: `${m.nom_matiere} - S${m.semestre || 1}`,
-          nb_etudiants: 0, // Will be updated when class is selected
-          id_matiere: m.id_matiere,
-          semestre: m.semestre,
-        }));
-        
-        setClasses(classesData);
-        
-        // Auto-select first class if available
-        if (classesData.length > 0) {
-          setSelectedClasse(classesData[0].id);
-        }
+        const data = response.data.data;
+        setSpecialites(data.matieres || []);
+        setMatieresForm(data.matieresForm || []);
+        setGroupesParSpec(data.groupesParSpec || []);
       } catch (error) {
-        console.error('Erreur chargement classes:', error);
+        console.error('Erreur chargement filtres:', error);
       } finally {
         setLoading(false);
       }
     };
-
-    fetchClasses();
+    fetchFilters();
   }, []);
 
-  // Fetch data when selectedClasse changes
-  useEffect(() => {
-    if (!selectedClasse) return;
+  // Charger les étudiants et évaluations manuellement (bouton "Charger")
+  const handleCharger = async () => {
+    if (!selectedMatiere) return;
+    setDataLoading(true);
+    setEditMode(false);
+    setEditedNotes({});
+    setSelectedEvaluation('all');
+    try {
+      const studentsParams = new URLSearchParams({ id_matiere: selectedMatiere });
+      if (selectedGroupe) studentsParams.append('groupe', selectedGroupe);
 
-    const fetchClasseData = async () => {
-      setDataLoading(true);
-      try {
-        // Fetch evaluations and students for the selected class
-        const [evalResponse, studentsResponse] = await Promise.all([
-          api.get(`/enseignant/notes/evaluations?id_matiere=${selectedClasse}`),
-          api.get(`/enseignant/notes/etudiants?id_matiere=${selectedClasse}`),
-        ]);
+      const [evalResponse, studentsResponse] = await Promise.all([
+        api.get(`/enseignant/notes/evaluations?id_matiere=${selectedMatiere}`),
+        api.get(`/enseignant/notes/etudiants?${studentsParams.toString()}`),
+      ]);
 
-        const evalData = evalResponse.data.data || [];
-        const studentsData = studentsResponse.data.data || [];
+      const evalData = evalResponse.data.data || [];
+      const studentsData = studentsResponse.data.data || [];
 
-        setEvaluations(evalData);
-        setEtudiants(studentsData);
+      setEvaluations(evalData);
+      setEtudiants(studentsData);
+      setDataLoaded(true);
 
-        // Calculate stats
-        const allNotes = studentsData.flatMap(e => 
-          evalData.map(ev => e.notes?.[ev.id]).filter(n => n !== null && n !== undefined)
-        );
-        
-        const totalPossibleNotes = studentsData.length * evalData.length;
-        const notesSaisies = allNotes.length;
-        const notesManquantes = totalPossibleNotes - notesSaisies;
-        
-        const moyenneClasse = allNotes.length > 0 
-          ? (allNotes.reduce((sum, n) => sum + n, 0) / allNotes.length).toFixed(1)
-          : 0;
-        
-        const tauxReussite = allNotes.length > 0
-          ? Math.round((allNotes.filter(n => n >= 10).length / allNotes.length) * 100)
-          : 0;
+      const allNotes = studentsData.flatMap(e =>
+        evalData.map(ev => e.notes?.[ev.id]).filter(n => n !== null && n !== undefined)
+      );
+      const totalPossibleNotes = studentsData.length * evalData.length;
+      const notesSaisies = allNotes.length;
+      const notesManquantes = totalPossibleNotes - notesSaisies;
+      const moyenneClasse = allNotes.length > 0
+        ? (allNotes.reduce((sum, n) => sum + n, 0) / allNotes.length).toFixed(1)
+        : 0;
+      const tauxReussite = allNotes.length > 0
+        ? Math.round((allNotes.filter(n => n >= 10).length / allNotes.length) * 100)
+        : 0;
 
-        setStats({
-          moyenne_classe: parseFloat(moyenneClasse),
-          taux_reussite: tauxReussite,
-          notes_saisies: notesSaisies,
-          notes_manquantes: notesManquantes,
-        });
-
-        // Update class student count
-        setClasses(prev => prev.map(c => 
-          c.id === selectedClasse 
-            ? { ...c, nb_etudiants: studentsData.length }
-            : c
-        ));
-
-      } catch (error) {
-        console.error('Erreur chargement données classe:', error);
-        // Set empty data on error
-        setEvaluations([]);
-        setEtudiants([]);
-        setStats({
-          moyenne_classe: 0,
-          taux_reussite: 0,
-          notes_saisies: 0,
-          notes_manquantes: 0,
-        });
-      } finally {
-        setDataLoading(false);
-      }
-    };
-
-    fetchClasseData();
-  }, [selectedClasse]);
+      setStats({
+        moyenne_classe: parseFloat(moyenneClasse),
+        taux_reussite: tauxReussite,
+        notes_saisies: notesSaisies,
+        notes_manquantes: notesManquantes,
+      });
+    } catch (error) {
+      console.error('Erreur chargement données:', error);
+      setEvaluations([]);
+      setEtudiants([]);
+      setDataLoaded(true);
+      setStats({ moyenne_classe: 0, taux_reussite: 0, notes_saisies: 0, notes_manquantes: 0 });
+    } finally {
+      setDataLoading(false);
+    }
+  };
 
   const handleEditNote = (etudiantId, evaluationId, value) => {
     setEditedNotes({
@@ -307,7 +284,7 @@ const EnseignantNotes = () => {
 
       // Save notes via API
       await api.post('/enseignant/notes/save', {
-        id_matiere: selectedClasse,
+        id_matiere: selectedMatiere,
         notes: notesToSave,
       });
 
@@ -329,7 +306,9 @@ const EnseignantNotes = () => {
       setEditMode(false);
 
       // Refresh data to get updated stats
-      const studentsResponse = await api.get(`/enseignant/notes/etudiants?id_matiere=${selectedClasse}`);
+      const refreshParams = new URLSearchParams({ id_matiere: selectedMatiere });
+      if (selectedGroupe) refreshParams.append('groupe', selectedGroupe);
+      const studentsResponse = await api.get(`/enseignant/notes/etudiants?${refreshParams.toString()}`);
       setEtudiants(studentsResponse.data.data || []);
     } catch (error) {
       console.error('Erreur sauvegarde notes:', error);
@@ -347,7 +326,7 @@ const EnseignantNotes = () => {
     
     try {
       const response = await api.post('/enseignant/notes/evaluation', {
-        id_matiere: selectedClasse,
+        id_matiere: selectedMatiere,
         nom: newEvalForm.nom.trim(),
         type: newEvalForm.type,
         date: newEvalForm.date || null,
@@ -394,7 +373,13 @@ const EnseignantNotes = () => {
     }
   };
 
-  const selectedClasseData = classes.find((c) => c.id === selectedClasse);
+  // Cascade computed options
+  const matieresFiltrees = matieresForm.filter(
+    m => !selectedSpecialite || String(m.id_specialite) === String(selectedSpecialite)
+  );
+  const groupesDispo = groupesParSpec.filter(
+    g => !selectedSpecialite || String(g.id_specialite) === String(selectedSpecialite)
+  );
 
   const displayedEvaluations = selectedEvaluation === 'all'
     ? evaluations
@@ -425,6 +410,34 @@ const EnseignantNotes = () => {
         reussite: notes.length > 0 ? Math.round((notes.filter(n => n >= 10).length / notes.length) * 100) : null,
       };
     }), [evaluations, etudiants]);
+
+  // Calcul temps réel : moyenne + rang par étudiant dès qu'une note est saisie
+  const liveStats = useMemo(() => {
+    if (!editMode || evaluations.length === 0) return {};
+
+    const averages = etudiants.map(etu => {
+      let wSum = 0, wTotal = 0;
+      for (const ev of evaluations) {
+        const editKey = `${etu.id}|${ev.id}`;
+        const raw = editedNotes[editKey] !== undefined ? editedNotes[editKey] : etu.notes[ev.id];
+        const note = (raw !== '' && raw !== null && raw !== undefined) ? parseFloat(raw) : null;
+        const coef = parseFloat(ev.coef || ev.coefficient || 1);
+        if (note !== null && !isNaN(note) && note >= 0 && note <= 20) {
+          wSum += note * coef;
+          wTotal += coef;
+        }
+      }
+      return { id: etu.id, moyenne: wTotal > 0 ? Math.round((wSum / wTotal) * 100) / 100 : null };
+    });
+
+    // Tri décroissant, nulls en dernier
+    const withMoy = [...averages].filter(a => a.moyenne !== null).sort((a, b) => b.moyenne - a.moyenne);
+    const result = {};
+    withMoy.forEach((a, i) => { result[a.id] = { rang: i + 1, moyenne: a.moyenne }; });
+    let tail = withMoy.length + 1;
+    averages.filter(a => a.moyenne === null).forEach(a => { result[a.id] = { rang: tail++, moyenne: null }; });
+    return result;
+  }, [editMode, editedNotes, etudiants, evaluations]);
 
   const distributionData = useMemo(() => {
     const all = etudiants.flatMap(e => evaluations.map(ev => e.notes[ev.id]).filter(n => n !== null && n !== undefined));
@@ -542,120 +555,250 @@ const EnseignantNotes = () => {
         </Box>
       </Box>
 
-      {/* ── FILTERS ────────────────────────────────────────────────── */}
-      <Box sx={{ mb: 3, display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-        <TextField
-          select
-          value={selectedClasse}
-          onChange={(e) => setSelectedClasse(e.target.value)}
-          label="Classe"
-          sx={{ minWidth: 320 }}
-          size="small"
-          disabled={dataLoading}
-        >
-          {classes.map((classe) => (
-            <MenuItem key={classe.id} value={classe.id}>
-              {classe.nom} {classe.nb_etudiants > 0 && `(${classe.nb_etudiants} étudiants)`}
-            </MenuItem>
-          ))}
-        </TextField>
+      {/* ── FILTERS ─── Cascade: Spécialité → Groupe → Matière → Semestre → Type examen */}
+      <Box sx={{ mb: 3, p: 2.5, borderRadius: '16px', background: '#F8FAFF', border: '1.5px solid #E0E7FF' }}>
 
-        <TextField
-          select
-          value={selectedEvaluation}
-          onChange={(e) => setSelectedEvaluation(e.target.value)}
-          label="Évaluation"
-          sx={{ minWidth: 200 }}
-          size="small"
-          disabled={dataLoading || evaluations.length === 0}
-        >
-          <MenuItem value="all">Toutes les évaluations</MenuItem>
-          {evaluations.map((evaluation) => (
-            <MenuItem key={evaluation.id} value={evaluation.id}>
-              {evaluation.nom} (Coef. {evaluation.coef || evaluation.coefficient || 1})
-            </MenuItem>
-          ))}
-        </TextField>
+        {/* Ligne 1 : Spécialité | Groupe | Matière | Semestre */}
+        <Grid container spacing={2} alignItems="flex-end" sx={{ mb: 2 }}>
 
-        <TextField
-          placeholder="Rechercher un étudiant..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          size="small"
-          sx={{ minWidth: 250 }}
-          disabled={dataLoading}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search sx={{ fontSize: 20, color: 'text.secondary' }} />
-              </InputAdornment>
-            ),
-          }}
-        />
-
-        <Box sx={{ flex: 1 }} />
-
-        {dataLoading && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <CircularProgress size={20} />
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              Chargement...
-            </Typography>
-          </Box>
-        )}
-
-        {!editMode ? (
-          <Tooltip title="Modifier les notes">
-            <IconButton
-              onClick={() => setEditMode(true)}
-              disabled={dataLoading || etudiants.length === 0}
-              sx={{
-                width: 44, height: 44, borderRadius: '14px',
-                background: COLORS.purple,
-                color: '#fff',
-                transition: 'all 0.3s ease',
-                boxShadow: '0 3px 10px rgba(139,92,246,0.4)',
-                '&:hover': { background: '#7C3AED', transform: 'translateY(-2px)', boxShadow: '0 5px 16px rgba(139,92,246,0.5)' },
-                '&:disabled': { background: '#E5E7EB', color: '#9CA3AF' },
+          {/* 1. Spécialité */}
+          <Grid item xs={12} sm={5} md={4}>
+            <TextField
+              select fullWidth size="small" label="Spécialité"
+              value={selectedSpecialite}
+              onChange={e => {
+                setSelectedSpecialite(e.target.value);
+                setSelectedGroupe('');
+                setSelectedMatiere('');
+                setSelectedSemestre('');
+                setSelectedEvaluation('all');
+                setEditMode(false);
+                setEditedNotes({});
+                setDataLoaded(false);
+                setEtudiants([]);
+                setEvaluations([]);
               }}
             >
-              <Edit sx={{ fontSize: 20 }} />
-            </IconButton>
-          </Tooltip>
-        ) : (
-          <Box sx={{ display: 'flex', gap: 1 }}>
-            <Tooltip title="Annuler">
-              <IconButton
-                onClick={handleCancelEdit}
+              <MenuItem value="">-- Choisir --</MenuItem>
+              {specialites.map(s => (
+                <MenuItem key={s.id_specialite} value={s.id_specialite}>
+                  {s.nom_specialite}
+                </MenuItem>
+              ))}
+            </TextField>
+          </Grid>
+
+          {/* 2. Groupe */}
+          <Grid item xs={6} sm={3} md={2}>
+            <TextField
+              select fullWidth size="small" label="Groupe"
+              value={selectedGroupe}
+              disabled={!selectedSpecialite}
+              onChange={e => {
+                setSelectedGroupe(e.target.value);
+                setSelectedEvaluation('all');
+                setEditMode(false);
+                setEditedNotes({});
+                setDataLoaded(false);
+                setEtudiants([]);
+                setEvaluations([]);
+              }}
+            >
+              <MenuItem value="">Tous</MenuItem>
+              {groupesDispo.map(g => (
+                <MenuItem key={g.groupe} value={g.groupe}>
+                  {g.groupe} ({g.nb_etudiants})
+                </MenuItem>
+              ))}
+            </TextField>
+          </Grid>
+
+          {/* 3. Matière */}
+          <Grid item xs={12} sm={5} md={4}>
+            <TextField
+              select fullWidth size="small" label="Matière"
+              value={selectedMatiere}
+              disabled={!selectedSpecialite}
+              onChange={e => {
+                const id = e.target.value;
+                setSelectedMatiere(id);
+                setSelectedEvaluation('all');
+                setEditMode(false);
+                setEditedNotes({});
+                setDataLoaded(false);
+                setEtudiants([]);
+                setEvaluations([]);
+                const mat = matieresForm.find(m => String(m.id_matiere) === String(id));
+                setSelectedSemestre(mat?.semestre ? String(mat.semestre) : '');
+              }}
+            >
+              <MenuItem value="">-- Choisir --</MenuItem>
+              {matieresFiltrees.map(m => (
+                <MenuItem key={m.id_matiere} value={m.id_matiere}>
+                  {m.nom_matiere}
+                </MenuItem>
+              ))}
+            </TextField>
+          </Grid>
+
+          {/* 4. Semestre (auto-rempli) */}
+          <Grid item xs={6} sm={2} md={2}>
+            <Box sx={{
+              px: 2, py: 1.1, borderRadius: '10px', textAlign: 'center',
+              background: selectedSemestre ? '#EAF4FF' : '#F3F4F6',
+              border: `1.5px solid ${selectedSemestre ? '#BFDBFE' : '#E5E7EB'}`,
+            }}>
+              <Typography sx={{ fontSize: '0.6rem', fontWeight: 700, color: '#8A9BB0', letterSpacing: '0.8px', mb: 0.2 }}>
+                SEMESTRE
+              </Typography>
+              <Typography sx={{ fontWeight: 900, fontSize: '1.1rem', color: selectedSemestre ? '#1A3A6B' : '#D1D5DB', letterSpacing: '-0.5px' }}>
+                {selectedSemestre ? `S${selectedSemestre}` : '—'}
+              </Typography>
+            </Box>
+          </Grid>
+
+        </Grid>
+
+        {/* Ligne 2 : Type d'évaluation (compact) */}
+        <Box sx={{ mb: 2 }}>
+          <TextField
+            select size="small" label="Type d'évaluation"
+            value={selectedEvaluation}
+            disabled={!dataLoaded || evaluations.length === 0}
+            onChange={e => setSelectedEvaluation(e.target.value)}
+            sx={{ minWidth: 280, maxWidth: 360 }}
+          >
+            <MenuItem value="all">Toutes les évaluations</MenuItem>
+            {evaluations.map(ev => (
+              <MenuItem key={ev.id} value={ev.id}>
+                {ev.nom} — Coef.{ev.coef || ev.coefficient || 1}
+              </MenuItem>
+            ))}
+          </TextField>
+          {dataLoaded && evaluations.length === 0 && (
+            <Typography variant="caption" sx={{ ml: 1.5, color: COLORS.warning, fontWeight: 600 }}>
+              ⚠️ Aucune évaluation — cliquez sur "+" pour en créer une
+            </Typography>
+          )}
+        </Box>
+
+        {/* Ligne 2 : recherche + bouton Charger + actions */}
+        <Box sx={{ display: 'flex', gap: 2, mt: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+          <TextField
+            placeholder="Rechercher un étudiant..."
+            value={searchTerm}
+            onChange={e => setSearchTerm(e.target.value)}
+            size="small"
+            sx={{ minWidth: 220 }}
+            disabled={!dataLoaded}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <Search sx={{ fontSize: 18, color: 'text.secondary' }} />
+                </InputAdornment>
+              ),
+            }}
+          />
+
+          {/* Bouton Charger */}
+          <Button
+            variant="contained"
+            onClick={handleCharger}
+            disabled={!selectedMatiere || dataLoading}
+            startIcon={dataLoading
+              ? <CircularProgress size={16} color="inherit" />
+              : <FilterList sx={{ fontSize: 18 }} />}
+            sx={{
+              borderRadius: '12px',
+              textTransform: 'none',
+              fontWeight: 700,
+              px: 2.5,
+              height: 40,
+              background: selectedMatiere
+                ? 'linear-gradient(135deg, #1A3A6B 0%, #4D9FFF 100%)'
+                : undefined,
+              boxShadow: selectedMatiere ? '0 3px 12px rgba(26,58,107,0.3)' : 'none',
+              '&:hover': { boxShadow: '0 5px 18px rgba(26,58,107,0.4)', transform: 'translateY(-1px)' },
+              '&:disabled': { background: '#E5E7EB', color: '#9CA3AF', boxShadow: 'none' },
+              transition: 'all 0.2s',
+            }}
+          >
+            {dataLoading ? 'Chargement...' : 'Charger'}
+          </Button>
+
+          {/* Résumé après chargement */}
+          {dataLoaded && (
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+              {selectedGroupe && (
+                <Chip label={`Groupe ${selectedGroupe}`} size="small"
+                  sx={{ background: '#EDE9FE', color: COLORS.purple, fontWeight: 700, fontSize: '0.72rem' }} />
+              )}
+              <Chip
+                label={etudiants.length > 0 ? `${etudiants.length} étudiants` : 'Aucun étudiant'}
+                size="small"
                 sx={{
-                  width: 44, height: 44, borderRadius: '14px',
-                  background: `${COLORS.danger}15`,
-                  border: `2px solid ${COLORS.danger}40`,
-                  color: COLORS.danger,
-                  transition: 'all 0.3s ease',
-                  '&:hover': { background: `${COLORS.danger}25`, transform: 'translateY(-2px)', boxShadow: `0 4px 12px ${COLORS.danger}25` },
-                }}
-              >
-                <Cancel sx={{ fontSize: 20 }} />
-              </IconButton>
+                  background: etudiants.length > 0 ? '#EFF6FF' : '#FEE2E2',
+                  color: etudiants.length > 0 ? COLORS.secondary : COLORS.danger,
+                  fontWeight: 700, fontSize: '0.72rem',
+                }} />
+              {evaluations.length > 0 && (
+                <Chip label={`${evaluations.length} évaluation(s)`} size="small"
+                  sx={{ background: '#ECFDF5', color: COLORS.success, fontWeight: 700, fontSize: '0.72rem' }} />
+              )}
+            </Box>
+          )}
+
+          <Box sx={{ flex: 1 }} />
+
+          {!editMode ? (
+            <Tooltip title={
+              !selectedMatiere ? 'Sélectionnez une matière'
+              : evaluations.length === 0 ? 'Créez d\'abord une évaluation (+)'
+              : 'Modifier les notes'
+            }>
+              <span>
+                <IconButton
+                  onClick={() => setEditMode(true)}
+                  disabled={dataLoading || etudiants.length === 0 || !selectedMatiere || evaluations.length === 0}
+                  sx={{
+                    width: 44, height: 44, borderRadius: '14px',
+                    background: COLORS.purple, color: '#fff', transition: 'all 0.3s ease',
+                    boxShadow: '0 3px 10px rgba(139,92,246,0.4)',
+                    '&:hover': { background: '#7C3AED', transform: 'translateY(-2px)', boxShadow: '0 5px 16px rgba(139,92,246,0.5)' },
+                    '&:disabled': { background: '#E5E7EB', color: '#9CA3AF', boxShadow: 'none' },
+                  }}
+                >
+                  <Edit sx={{ fontSize: 20 }} />
+                </IconButton>
+              </span>
             </Tooltip>
-            <Tooltip title="Enregistrer les notes">
-              <IconButton
-                onClick={handleSaveNotes}
-                sx={{
-                  width: 44, height: 44, borderRadius: '14px',
-                  background: COLORS.success,
-                  color: '#fff',
-                  transition: 'all 0.3s ease',
-                  boxShadow: '0 3px 10px rgba(16,185,129,0.4)',
-                  '&:hover': { background: '#059669', transform: 'translateY(-2px)', boxShadow: '0 5px 16px rgba(16,185,129,0.5)' },
-                }}
-              >
-                <Save sx={{ fontSize: 20 }} />
-              </IconButton>
-            </Tooltip>
-          </Box>
-        )}
+          ) : (
+            <Box sx={{ display: 'flex', gap: 1 }}>
+              <Tooltip title="Annuler">
+                <IconButton onClick={handleCancelEdit}
+                  sx={{
+                    width: 44, height: 44, borderRadius: '14px',
+                    background: `${COLORS.danger}15`, border: `2px solid ${COLORS.danger}40`, color: COLORS.danger,
+                    transition: 'all 0.3s ease',
+                    '&:hover': { background: `${COLORS.danger}25`, transform: 'translateY(-2px)' },
+                  }}>
+                  <Cancel sx={{ fontSize: 20 }} />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title="Enregistrer les notes">
+                <IconButton onClick={handleSaveNotes}
+                  sx={{
+                    width: 44, height: 44, borderRadius: '14px',
+                    background: COLORS.success, color: '#fff', transition: 'all 0.3s ease',
+                    boxShadow: '0 3px 10px rgba(16,185,129,0.4)',
+                    '&:hover': { background: '#059669', transform: 'translateY(-2px)', boxShadow: '0 5px 16px rgba(16,185,129,0.5)' },
+                  }}>
+                  <Save sx={{ fontSize: 20 }} />
+                </IconButton>
+              </Tooltip>
+            </Box>
+          )}
+        </Box>
       </Box>
 
       {/* ── STATS CARDS ────────────────────────────────────────────── */}
@@ -684,7 +827,7 @@ const EnseignantNotes = () => {
           <StatCard
             title="Notes saisies"
             value={stats.notes_saisies}
-            subtitle={`${selectedClasseData?.nb_etudiants || 0} étudiants`}
+            subtitle={`${etudiants.length} étudiants`}
             icon="📝"
             color={COLORS.purple}
           />
@@ -727,15 +870,47 @@ const EnseignantNotes = () => {
               <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', py: 8 }}>
                 <CircularProgress />
               </Box>
+            ) : !dataLoaded ? (
+              <Box sx={{ py: 10, textAlign: 'center' }}>
+                <Typography sx={{ fontSize: '3rem', mb: 2 }}>🔍</Typography>
+                <Typography variant="h6" sx={{ fontWeight: 700, color: COLORS.primary, mb: 1 }}>
+                  Sélectionnez vos filtres et cliquez sur "Charger"
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Choisissez une spécialité et une matière, puis appuyez sur le bouton Charger
+                </Typography>
+              </Box>
             ) : etudiants.length === 0 ? (
               <Box sx={{ py: 8, textAlign: 'center' }}>
-                <Typography sx={{ fontSize: '2.5rem', mb: 2 }}>📚</Typography>
+                <Typography sx={{ fontSize: '2.5rem', mb: 2 }}>📭</Typography>
                 <Typography variant="h6" sx={{ fontWeight: 700, color: COLORS.primary, mb: 1 }}>
                   Aucun étudiant trouvé
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
-                  Aucun étudiant n'est inscrit dans cette classe pour le moment.
+                  Aucun étudiant ne correspond aux filtres sélectionnés.
                 </Typography>
+              </Box>
+            ) : evaluations.length === 0 ? (
+              <Box sx={{ py: 8, textAlign: 'center' }}>
+                <Typography sx={{ fontSize: '2.5rem', mb: 2 }}>📋</Typography>
+                <Typography variant="h6" sx={{ fontWeight: 700, color: COLORS.primary, mb: 1 }}>
+                  Aucune évaluation créée
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  Créez une évaluation (DS, TP, Examen…) pour pouvoir saisir les notes.
+                </Typography>
+                <Button
+                  variant="contained"
+                  startIcon={<Add />}
+                  onClick={() => setOpenAddDialog(true)}
+                  sx={{
+                    borderRadius: '12px', textTransform: 'none', fontWeight: 700,
+                    background: 'linear-gradient(135deg, #2563EB, #4D9FFF)',
+                    boxShadow: '0 3px 10px rgba(37,99,235,0.3)',
+                  }}
+                >
+                  Créer une évaluation
+                </Button>
               </Box>
             ) : (
               <TableContainer sx={{ maxHeight: 600 }}>
@@ -866,21 +1041,50 @@ const EnseignantNotes = () => {
                           );
                         })}
                         <TableCell align="center">
-                          <Typography variant="body2" sx={{ fontWeight: 800, color: COLORS.primary }}>
-                            {etudiant.moyenne ? `${etudiant.moyenne}/20` : '—'}
-                          </Typography>
+                          {(() => {
+                            const live = editMode ? liveStats[etudiant.id] : null;
+                            const moy = live ? live.moyenne : etudiant.moyenne;
+                            return (
+                              <Typography variant="body2" sx={{
+                                fontWeight: 800,
+                                color: moy === null ? '#9CA3AF'
+                                  : moy >= 10 ? COLORS.primary : COLORS.danger,
+                                transition: 'color 0.2s',
+                              }}>
+                                {moy !== null ? `${moy}/20` : '—'}
+                              </Typography>
+                            );
+                          })()}
                         </TableCell>
                         <TableCell align="center">
-                          <Chip
-                            label={`#${etudiant.rang}`}
-                            size="small"
-                            sx={{
-                              background: etudiant.rang <= 10 ? `${COLORS.success}15` : '#F3F4F6',
-                              color: etudiant.rang <= 10 ? COLORS.success : '#6B7280',
-                              fontWeight: 700,
-                              border: etudiant.rang <= 10 ? `1.5px solid ${COLORS.success}30` : 'none',
-                            }}
-                          />
+                          {(() => {
+                            const live = editMode ? liveStats[etudiant.id] : null;
+                            const rang = live ? live.rang : etudiant.rang;
+                            const hasMoy = live ? live.moyenne !== null : Boolean(etudiant.moyenne);
+                            return hasMoy ? (
+                              <Chip
+                                label={`#${rang}`}
+                                size="small"
+                                sx={{
+                                  background: rang === 1 ? '#FFF9C4'
+                                    : rang <= 3  ? `${COLORS.success}20`
+                                    : rang <= 10 ? `${COLORS.success}10`
+                                    : '#F3F4F6',
+                                  color: rang === 1 ? '#B7791F'
+                                    : rang <= 3  ? COLORS.success
+                                    : rang <= 10 ? COLORS.success
+                                    : '#6B7280',
+                                  fontWeight: 800,
+                                  border: rang <= 3
+                                    ? `1.5px solid ${COLORS.success}40`
+                                    : 'none',
+                                  transition: 'all 0.25s ease',
+                                }}
+                              />
+                            ) : (
+                              <Typography variant="caption" sx={{ color: '#D1D5DB' }}>—</Typography>
+                            );
+                          })()}
                         </TableCell>
                         <TableCell align="center">
                           <Tooltip title={etudiant.statut}>

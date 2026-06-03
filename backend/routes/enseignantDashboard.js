@@ -6,6 +6,8 @@ const {
   getStatsParMatiere,
   exportStudentsToExcel,
   getEtudiantsARisque,
+  getAlertesCritiques,
+  getMatieresARisque,
   getUniversite,
   getPlanning,
   createSeance,
@@ -30,6 +32,8 @@ router.get("/universite", getUniversite);
 router.get("/planning", getPlanning);
 router.post("/planning", createSeance);
 router.get("/etudiants-a-risque", getEtudiantsARisque);
+router.get("/alertes-critiques", getAlertesCritiques);
+router.get("/matieres-a-risque", getMatieresARisque);
 router.get("/charts", getChartsData);
 router.get("/students", getStudents);
 router.get("/export-excel", exportStudentsToExcel);

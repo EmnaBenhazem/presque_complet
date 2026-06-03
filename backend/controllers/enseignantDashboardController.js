@@ -39,9 +39,21 @@ exports.getFilters = async (req, res) => {
       { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT },
     );
 
+    // Groupes disponibles par spécialité
+    const idEtablissement = await getEtablissement(numeroUtilisateur);
+    const groupesParSpec = await sequelize.query(
+      `SELECT e.id_specialite, e.groupe, COUNT(*) AS nb_etudiants
+       FROM etudiant e
+       JOIN enseignant_matiere em ON em.id_specialite = e.id_specialite AND em.numero_utilisateur = $1
+       WHERE e.id_etablissement = $2 AND e.groupe IS NOT NULL
+       GROUP BY e.id_specialite, e.groupe
+       ORDER BY e.id_specialite, e.groupe`,
+      { bind: [numeroUtilisateur, idEtablissement], type: sequelize.QueryTypes.SELECT },
+    );
+
     res.json({
       success: true,
-      data: { matieres, groupes, matieresForm },
+      data: { matieres, groupes, matieresForm, groupesParSpec },
     });
   } catch (error) {
     console.error("Erreur getFilters enseignant:", error);
@@ -143,7 +155,7 @@ exports.getDashboardStats = async (req, res) => {
         .json({ success: false, message: "Enseignant non trouvé" });
     }
 
-    const { id_specialite, type_niveau, periode } = req.query;
+    const { id_specialite, type_niveau, groupe, periode } = req.query;
     const monthsClause = periodeToMonths(periode);
 
     const sql = `
@@ -163,6 +175,7 @@ exports.getDashboardStats = async (req, res) => {
        WHERE e.id_etablissement = $2
          AND ($3::integer IS NULL OR e.id_specialite = $3)
          AND ($4::text    IS NULL OR n.type_niveau   = $4)
+         AND ($5::varchar IS NULL OR e.groupe        = $5)
          ${monthsClause ? `AND EXTRACT(MONTH FROM u.date_creation) ${monthsClause}` : ""}
     `;
 
@@ -172,6 +185,7 @@ exports.getDashboardStats = async (req, res) => {
         idEtablissement,
         id_specialite ? parseInt(id_specialite) : null,
         type_niveau || null,
+        groupe || null,
       ],
       type: sequelize.QueryTypes.SELECT,
     });
@@ -378,7 +392,7 @@ exports.getEtudiantsARisque = async (req, res) => {
       return res.status(404).json({ success: false, message: "Enseignant non trouvé" });
     }
 
-    const { id_specialite, type_niveau } = req.query;
+    const { id_specialite, type_niveau, groupe } = req.query;
 
     const sql = `
       SELECT
@@ -387,6 +401,7 @@ exports.getEtudiantsARisque = async (req, res) => {
         e.moyenne_generale,
         s.nom_specialite,
         n.type_niveau,
+        e.groupe,
         CASE
           WHEN e.moyenne_generale < 8 THEN 'critique'
           ELSE 'attention'
@@ -402,6 +417,7 @@ exports.getEtudiantsARisque = async (req, res) => {
         AND e.moyenne_generale < 10
         AND ($3::integer IS NULL OR e.id_specialite = $3)
         AND ($4::text    IS NULL OR n.type_niveau   = $4)
+        AND ($5::varchar IS NULL OR e.groupe        = $5)
       ORDER BY e.moyenne_generale ASC
     `;
 
@@ -411,6 +427,7 @@ exports.getEtudiantsARisque = async (req, res) => {
         idEtablissement,
         id_specialite ? parseInt(id_specialite) : null,
         type_niveau || null,
+        groupe || null,
       ],
       type: sequelize.QueryTypes.SELECT,
     });
@@ -426,6 +443,291 @@ exports.getEtudiantsARisque = async (req, res) => {
     res.json({ success: true, data });
   } catch (error) {
     console.error("Erreur getEtudiantsARisque:", error);
+    res.status(500).json({ success: false, message: "Erreur serveur", error: error.message });
+  }
+};
+
+// ── ALERTES CRITIQUES ───────────────────────────────────────────────────────
+// Seuils déclencheurs (ajustables)
+const SEUIL_MOY_CRITIQUE = 8;   // moyenne < 8/20  => critique
+const SEUIL_MOY_FAIBLE   = 10;  // moyenne < 10/20 => faible
+const SEUIL_ABS_INJUST   = 5;   // >= 5 absences injustifiées => critique
+const SEUIL_ABS_TOTAL    = 8;   // >= 8 absences au total      => alerte
+
+// GET /api/enseignant/dashboard/alertes-critiques
+// Étudiants en situation critique (moyenne < 8 OU absences élevées), avec
+// groupe, spécialité, matière(s) enseignée(s) et raisons détaillées.
+exports.getAlertesCritiques = async (req, res) => {
+  try {
+    const numeroUtilisateur = req.user.numero_utilisateur;
+    const idEtablissement = await getEtablissement(numeroUtilisateur);
+    if (!idEtablissement) {
+      return res.status(404).json({ success: false, message: "Enseignant non trouvé" });
+    }
+
+    // La table absence peut ne pas exister encore
+    await ensureAbsenceTable();
+
+    // 1. Étudiants critiques + comptage d'absences (par spécialité enseignée)
+    const rows = await sequelize.query(
+      `SELECT
+         e.numero_utilisateur AS id_etudiant,
+         u.nom, u.prenom,
+         e.groupe,
+         e.moyenne_generale,
+         s.id_specialite,
+         s.nom_specialite,
+         s.code_specialite,
+         n.type_niveau,
+         COALESCE(ab.nb_absences, 0)     AS nb_absences,
+         COALESCE(ab.nb_injustifiees, 0) AS nb_injustifiees
+       FROM etudiant e
+       JOIN utilisateur u ON e.numero_utilisateur = u.numero_utilisateur
+       JOIN specialite  s ON e.id_specialite      = s.id_specialite
+       JOIN niveau      n ON s.id_niveau           = n.id_niveau
+       LEFT JOIN (
+         SELECT a.numero_utilisateur, a.id_specialite,
+                COUNT(*)                                   AS nb_absences,
+                COUNT(*) FILTER (WHERE NOT a.justifiee)    AS nb_injustifiees
+         FROM absence a
+         GROUP BY a.numero_utilisateur, a.id_specialite
+       ) ab ON ab.numero_utilisateur = e.numero_utilisateur
+           AND ab.id_specialite      = e.id_specialite
+       WHERE e.id_etablissement = $2
+         AND s.archived = false
+         AND EXISTS (
+           SELECT 1 FROM enseignant_matiere em
+           WHERE em.id_specialite = e.id_specialite
+             AND em.numero_utilisateur = $1
+         )
+         AND (
+           (e.moyenne_generale IS NOT NULL AND e.moyenne_generale < $3)
+           OR COALESCE(ab.nb_injustifiees, 0) >= $4
+           OR COALESCE(ab.nb_absences, 0)     >= $5
+         )
+       ORDER BY e.moyenne_generale ASC NULLS LAST`,
+      {
+        bind: [
+          numeroUtilisateur,
+          idEtablissement,
+          SEUIL_MOY_CRITIQUE,
+          SEUIL_ABS_INJUST,
+          SEUIL_ABS_TOTAL,
+        ],
+        type: sequelize.QueryTypes.SELECT,
+      }
+    );
+
+    // 2. Matières enseignées par ce prof, regroupées par spécialité
+    const matRows = await sequelize.query(
+      `SELECT m.id_specialite, m.nom_matiere
+       FROM matiere m
+       JOIN enseignant_matiere em ON em.id_specialite = m.id_specialite
+       WHERE em.numero_utilisateur = $1
+       ORDER BY m.nom_matiere`,
+      { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT }
+    );
+    const matieresParSpec = {};
+    for (const m of matRows) {
+      (matieresParSpec[m.id_specialite] ||= []).push(m.nom_matiere);
+    }
+
+    // 2b. Matières précises où chaque étudiant échoue (moyenne pondérée < 10)
+    //     Source : evaluation/note_etudiant (mêmes données que la page Notes)
+    await ensureNotesTables();
+    const echecRows = await sequelize.query(
+      `SELECT sub.numero_utilisateur, sub.nom_matiere,
+              ROUND(sub.moy::numeric, 2) AS moyenne
+       FROM (
+         SELECT ne.numero_utilisateur, m.id_matiere, m.nom_matiere,
+                SUM(ne.note * COALESCE(ev.coefficient, 1))
+                  / NULLIF(SUM(COALESCE(ev.coefficient, 1)), 0) AS moy
+         FROM note_etudiant ne
+         JOIN evaluation ev ON ne.id_evaluation = ev.id_evaluation
+         JOIN matiere m     ON ev.id_matiere    = m.id_matiere
+         JOIN enseignant_matiere em
+           ON em.id_specialite = m.id_specialite AND em.numero_utilisateur = $1
+         WHERE ne.note IS NOT NULL
+         GROUP BY ne.numero_utilisateur, m.id_matiere, m.nom_matiere
+       ) sub
+       WHERE sub.moy < 10
+       ORDER BY sub.moy ASC`,
+      { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT }
+    );
+    const echecsParEtudiant = {};
+    for (const e of echecRows) {
+      (echecsParEtudiant[e.numero_utilisateur] ||= []).push({
+        nom_matiere: e.nom_matiere,
+        moyenne: parseFloat(e.moyenne),
+      });
+    }
+
+    // 3. Construction des raisons (règles sur données réelles)
+    const data = rows.map((r) => {
+      const moyenne = r.moyenne_generale !== null ? parseFloat(r.moyenne_generale) : null;
+      const nbAbs = parseInt(r.nb_absences) || 0;
+      const nbInj = parseInt(r.nb_injustifiees) || 0;
+      const raisons = [];
+
+      if (moyenne !== null && moyenne < SEUIL_MOY_CRITIQUE) {
+        raisons.push({
+          type: "note",
+          label: "Moyenne critique",
+          detail: `${moyenne.toFixed(2)}/20 — en dessous du seuil de ${SEUIL_MOY_CRITIQUE}/20`,
+          gravite: "haute",
+        });
+      } else if (moyenne !== null && moyenne < SEUIL_MOY_FAIBLE) {
+        raisons.push({
+          type: "note",
+          label: "Moyenne faible",
+          detail: `${moyenne.toFixed(2)}/20 — sous la barre de validation (10/20)`,
+          gravite: "moyenne",
+        });
+      }
+
+      if (nbInj >= SEUIL_ABS_INJUST) {
+        raisons.push({
+          type: "absence",
+          label: "Absences injustifiées répétées",
+          detail: `${nbAbs} absence(s) dont ${nbInj} injustifiée(s)`,
+          gravite: "haute",
+        });
+      } else if (nbAbs >= SEUIL_ABS_TOTAL) {
+        raisons.push({
+          type: "absence",
+          label: "Absentéisme élevé",
+          detail: `${nbAbs} absence(s)${nbInj > 0 ? ` dont ${nbInj} injustifiée(s)` : ""}`,
+          gravite: "moyenne",
+        });
+      } else if (nbInj > 0) {
+        raisons.push({
+          type: "absence",
+          label: "Absences à surveiller",
+          detail: `${nbAbs} absence(s) dont ${nbInj} injustifiée(s)`,
+          gravite: "faible",
+        });
+      }
+
+      // Matières précises en échec → une raison par matière
+      const matieresEchec = echecsParEtudiant[r.id_etudiant] || [];
+      for (const me of matieresEchec) {
+        raisons.push({
+          type: "matiere",
+          label: `Échec en ${me.nom_matiere}`,
+          detail: `Moyenne de ${me.moyenne.toFixed(2)}/20 dans cette matière (< 10)`,
+          gravite: me.moyenne < 8 ? "haute" : "moyenne",
+        });
+      }
+
+      const statut =
+        (moyenne !== null && moyenne < SEUIL_MOY_CRITIQUE) || nbInj >= SEUIL_ABS_INJUST
+          ? "critique"
+          : "attention";
+
+      return {
+        id_etudiant: r.id_etudiant,
+        nom: `${r.prenom} ${r.nom}`,
+        groupe: r.groupe || null,
+        specialite: r.nom_specialite,
+        code_specialite: r.code_specialite,
+        niveau: r.type_niveau,
+        matieres: matieresParSpec[r.id_specialite] || [],
+        matieres_echec: matieresEchec,
+        moyenne: moyenne ?? 0,
+        nb_absences: nbAbs,
+        nb_absences_injustifiees: nbInj,
+        statut,
+        raisons,
+      };
+    });
+
+    const nbCritiques = data.filter((d) => d.statut === "critique").length;
+
+    res.json({
+      success: true,
+      total: data.length,
+      nb_critiques: nbCritiques,
+      data,
+    });
+  } catch (error) {
+    console.error("Erreur getAlertesCritiques:", error);
+    res.status(500).json({ success: false, message: "Erreur serveur", error: error.message });
+  }
+};
+
+// GET /api/enseignant/dashboard/matieres-a-risque
+// Classe les matières du prof par nombre d'étudiants en échec (moyenne < 10).
+exports.getMatieresARisque = async (req, res) => {
+  try {
+    const numeroUtilisateur = req.user.numero_utilisateur;
+    const idEtablissement = await getEtablissement(numeroUtilisateur);
+    if (!idEtablissement) {
+      return res.status(404).json({ success: false, message: "Enseignant non trouvé" });
+    }
+    await ensureNotesTables();
+
+    // Moyenne pondérée par (étudiant, matière) pour les matières du prof
+    const rows = await sequelize.query(
+      `SELECT m.id_matiere, m.nom_matiere, m.code_matiere,
+              s.nom_specialite, n.type_niveau, sub.moy
+       FROM (
+         SELECT ne.numero_utilisateur, m0.id_matiere,
+                SUM(ne.note * COALESCE(ev.coefficient, 1))
+                  / NULLIF(SUM(COALESCE(ev.coefficient, 1)), 0) AS moy
+         FROM note_etudiant ne
+         JOIN evaluation ev ON ne.id_evaluation = ev.id_evaluation
+         JOIN matiere m0    ON ev.id_matiere    = m0.id_matiere
+         JOIN enseignant_matiere em
+           ON em.id_specialite = m0.id_specialite AND em.numero_utilisateur = $1
+         WHERE ne.note IS NOT NULL
+         GROUP BY ne.numero_utilisateur, m0.id_matiere
+       ) sub
+       JOIN matiere    m ON sub.id_matiere = m.id_matiere
+       JOIN specialite s ON m.id_specialite = s.id_specialite
+       JOIN niveau     n ON s.id_niveau     = n.id_niveau`,
+      { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT }
+    );
+
+    // Agrégation par matière
+    const map = {};
+    for (const r of rows) {
+      const k = r.id_matiere;
+      if (!map[k]) {
+        map[k] = {
+          id_matiere: r.id_matiere,
+          nom_matiere: r.nom_matiere,
+          code_matiere: r.code_matiere,
+          specialite: r.nom_specialite,
+          niveau: r.type_niveau,
+          nb_total: 0,
+          nb_a_risque: 0,
+          somme_moy: 0,
+        };
+      }
+      const moy = parseFloat(r.moy);
+      map[k].nb_total += 1;
+      map[k].somme_moy += moy;
+      if (moy < 10) map[k].nb_a_risque += 1;
+    }
+
+    const data = Object.values(map)
+      .map((m) => ({
+        id_matiere: m.id_matiere,
+        nom_matiere: m.nom_matiere,
+        code_matiere: m.code_matiere,
+        specialite: m.specialite,
+        niveau: m.niveau,
+        nb_total: m.nb_total,
+        nb_a_risque: m.nb_a_risque,
+        taux_echec: m.nb_total > 0 ? Math.round((m.nb_a_risque / m.nb_total) * 100) : 0,
+        moyenne_matiere: m.nb_total > 0 ? Math.round((m.somme_moy / m.nb_total) * 100) / 100 : 0,
+      }))
+      .filter((m) => m.nb_a_risque > 0)
+      .sort((a, b) => b.nb_a_risque - a.nb_a_risque || a.moyenne_matiere - b.moyenne_matiere);
+
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error("Erreur getMatieresARisque:", error);
     res.status(500).json({ success: false, message: "Erreur serveur", error: error.message });
   }
 };
@@ -658,8 +960,9 @@ exports.getChartsData = async (req, res) => {
       return res.status(404).json({ success: false, message: "Enseignant non trouvé" });
     }
 
-    const { id_specialite } = req.query;
+    const { id_specialite, groupe } = req.query;
     const spFilter = id_specialite ? parseInt(id_specialite) : null;
+    const grFilter = groupe || null;
 
     // 1. Distribution des notes (buckets)
     const distRows = await sequelize.query(
@@ -689,9 +992,10 @@ exports.getChartsData = async (req, res) => {
        WHERE e.id_etablissement = $2
          AND e.moyenne_generale IS NOT NULL
          AND ($3::integer IS NULL OR e.id_specialite = $3)
+         AND ($4::varchar IS NULL OR e.groupe        = $4)
        GROUP BY tranche, sort_order
        ORDER BY sort_order`,
-      { bind: [numeroUtilisateur, idEtablissement, spFilter], type: sequelize.QueryTypes.SELECT }
+      { bind: [numeroUtilisateur, idEtablissement, spFilter, grFilter], type: sequelize.QueryTypes.SELECT }
     );
 
     // 2. Répartition des statuts
@@ -718,9 +1022,10 @@ exports.getChartsData = async (req, res) => {
        WHERE e.id_etablissement = $2
          AND e.moyenne_generale IS NOT NULL
          AND ($3::integer IS NULL OR e.id_specialite = $3)
+         AND ($4::varchar IS NULL OR e.groupe        = $4)
        GROUP BY name, sort_order
        ORDER BY sort_order`,
-      { bind: [numeroUtilisateur, idEtablissement, spFilter], type: sequelize.QueryTypes.SELECT }
+      { bind: [numeroUtilisateur, idEtablissement, spFilter, grFilter], type: sequelize.QueryTypes.SELECT }
     );
 
     // 3. Évolution mensuelle (basée sur date_creation des étudiants)
@@ -738,10 +1043,11 @@ exports.getChartsData = async (req, res) => {
        WHERE e.id_etablissement = $2
          AND e.moyenne_generale IS NOT NULL
          AND ($3::integer IS NULL OR e.id_specialite = $3)
+         AND ($4::varchar IS NULL OR e.groupe        = $4)
        GROUP BY TO_CHAR(u.date_creation, 'Mon'),
                 EXTRACT(YEAR FROM u.date_creation) * 100 + EXTRACT(MONTH FROM u.date_creation)
        ORDER BY sort_key`,
-      { bind: [numeroUtilisateur, idEtablissement, spFilter], type: sequelize.QueryTypes.SELECT }
+      { bind: [numeroUtilisateur, idEtablissement, spFilter, grFilter], type: sequelize.QueryTypes.SELECT }
     );
 
     // 4. Compétences par matière (mastery = taux_réussite des étudiants de la spécialité)
@@ -935,11 +1241,11 @@ const ensureAbsenceTable = async () => {
   `);
 };
 
-// GET /api/enseignant/dashboard/absences?id_specialite=X&date=Y&type_seance=Z
+// GET /api/enseignant/dashboard/absences?id_specialite=X&date=Y&type_seance=Z[&groupe=G1]
 exports.getAbsences = async (req, res) => {
   try {
     const numeroUtilisateur = req.user.numero_utilisateur;
-    const { id_specialite, date, type_seance } = req.query;
+    const { id_specialite, date, type_seance, groupe } = req.query;
     if (!id_specialite || !date) {
       return res.status(400).json({ success: false, message: 'id_specialite et date requis' });
     }
@@ -948,7 +1254,7 @@ exports.getAbsences = async (req, res) => {
 
     const etudiants = await sequelize.query(
       `SELECT e.numero_utilisateur AS id_etudiant, e.numero_etudiant,
-              u.nom, u.prenom,
+              u.nom, u.prenom, e.groupe,
               CASE WHEN a.id_absence IS NOT NULL THEN true ELSE false END AS absent,
               a.justifiee
        FROM etudiant e
@@ -959,10 +1265,12 @@ exports.getAbsences = async (req, res) => {
         AND a.id_specialite = $2
         AND a.date_absence = $3
         AND ($4::varchar IS NULL OR a.type_seance = $4)
-       WHERE e.id_etablissement = $5 AND e.id_specialite = $2
+       WHERE e.id_etablissement = $5
+         AND e.id_specialite = $2
+         AND ($6::varchar IS NULL OR e.groupe = $6)
        ORDER BY u.nom, u.prenom`,
       {
-        bind: [numeroUtilisateur, parseInt(id_specialite), date, type_seance || null, idEtablissement],
+        bind: [numeroUtilisateur, parseInt(id_specialite), date, type_seance || null, idEtablissement, groupe || null],
         type: sequelize.QueryTypes.SELECT,
       }
     );
@@ -989,6 +1297,7 @@ exports.getHistoriqueAbsences = async (req, res) => {
       `SELECT
          e.numero_utilisateur AS id_etudiant,
          e.numero_etudiant,
+         e.groupe,
          u.nom, u.prenom,
          a.date_absence,
          a.type_seance,
@@ -1000,7 +1309,7 @@ exports.getHistoriqueAbsences = async (req, res) => {
        JOIN enseignant_matiere em ON em.id_specialite = e.id_specialite AND em.numero_utilisateur = $1
        LEFT JOIN absence a ON a.numero_utilisateur = e.numero_utilisateur AND a.id_specialite = $2
        WHERE e.id_etablissement = $3 AND e.id_specialite = $2
-       ORDER BY u.nom, u.prenom, a.date_absence DESC`,
+       ORDER BY e.groupe NULLS LAST, u.nom, u.prenom, a.date_absence DESC`,
       { bind: [numeroUtilisateur, parseInt(id_specialite), idEtablissement], type: sequelize.QueryTypes.SELECT }
     );
 
@@ -1010,6 +1319,7 @@ exports.getHistoriqueAbsences = async (req, res) => {
       if (!studentMap[r.id_etudiant]) {
         studentMap[r.id_etudiant] = {
           id_etudiant: r.id_etudiant, numero_etudiant: r.numero_etudiant,
+          groupe: r.groupe || null,
           nom: r.nom, prenom: r.prenom, absences: [],
         };
       }
@@ -1182,12 +1492,15 @@ exports.getEvaluations = async (req, res) => {
   }
 };
 
-// GET /api/enseignant/notes/etudiants?id_matiere=
+// GET /api/enseignant/notes/etudiants?id_matiere=&groupe=
 exports.getEtudiantsWithNotes = async (req, res) => {
   try {
-    const { id_matiere } = req.query;
+    const { id_matiere, groupe } = req.query;
     if (!id_matiere) return res.status(400).json({ success: false, message: 'id_matiere requis' });
     await ensureNotesTables();
+
+    const numeroUtilisateur = req.user.numero_utilisateur;
+    const idEtablissement = await getEtablissement(numeroUtilisateur);
 
     const matiereRows = await sequelize.query(
       `SELECT id_specialite FROM matiere WHERE id_matiere = $1`,
@@ -1197,12 +1510,14 @@ exports.getEtudiantsWithNotes = async (req, res) => {
     const idSpecialite = matiereRows[0].id_specialite;
 
     const students = await sequelize.query(
-      `SELECT e.numero_utilisateur, u.nom, u.prenom, e.numero_etudiant AS matricule
+      `SELECT e.numero_utilisateur, u.nom, u.prenom, e.numero_etudiant AS matricule, e.groupe
        FROM etudiant e
        JOIN utilisateur u ON e.numero_utilisateur = u.numero_utilisateur
        WHERE e.id_specialite = $1
+         AND ($2::integer IS NULL OR e.id_etablissement = $2)
+         AND ($3::varchar  IS NULL OR e.groupe          = $3)
        ORDER BY u.nom, u.prenom`,
-      { bind: [idSpecialite], type: sequelize.QueryTypes.SELECT }
+      { bind: [idSpecialite, idEtablissement || null, groupe || null], type: sequelize.QueryTypes.SELECT }
     );
     if (!students.length) return res.json({ success: true, data: [] });
 
@@ -1244,7 +1559,7 @@ exports.getEtudiantsWithNotes = async (req, res) => {
         : moyenne >= 12 ? 'bien'
         : moyenne >= 10 ? 'passable'
         : 'risque';
-      return { id: s.numero_utilisateur, nom: s.nom, prenom: s.prenom, matricule: s.matricule, notes: sNotes, moyenne, rang: 0, statut };
+      return { id: s.numero_utilisateur, nom: s.nom, prenom: s.prenom, matricule: s.matricule, groupe: s.groupe || null, notes: sNotes, moyenne, rang: 0, statut };
     });
 
     const ranked = [...studentsWithData].filter(s => s.moyenne !== null).sort((a, b) => b.moyenne - a.moyenne);

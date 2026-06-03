@@ -39,10 +39,12 @@ exports.getHistorique = async (req, res) => {
          ha.credits_valides,
          ha.rang,
          ha.mention,
-         ha.statut
+         ha.statut,
+         et.groupe
        FROM historique_academique ha
        JOIN utilisateur u  ON u.numero_utilisateur = ha.numero_utilisateur
        JOIN specialite  sp ON sp.id_specialite      = ha.id_specialite
+       LEFT JOIN etudiant et ON et.numero_utilisateur = ha.numero_utilisateur
        ${whereSQL}
        ORDER BY ha.numero_utilisateur, ha.semestre`,
       { bind: bindParams, type: QueryTypes.SELECT }

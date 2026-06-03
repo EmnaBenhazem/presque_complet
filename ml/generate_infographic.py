@@ -109,7 +109,7 @@ models = [
         'algo': 'Regression Lineaire',
         'dataset': '200 etablissements',
         'features': ['taux_reussite_an1 (N-1)', 'taux_absence_moyen', 'ratio_etud/ens',
-                     'budget_par_etudiant', 'nb_laboratoires', 'taux_rotation_ens'],
+                     'budget_par_etudiant', 'taux_rotation_ens'],
         'metrics': [
             ('R2 Score',  '83.75%', C_GREEN2),
             ('MAE',       '2.77%',  C_BLUE2),

@@ -71,7 +71,7 @@ df1 = pd.read_csv('dataset_reussite.csv')
 TARGET1  = 'taux_reussite_actuel'
 DROP1    = ['code_etablissement', TARGET1]
 NUM1     = ['taux_reussite_an2', 'taux_reussite_an1', 'taux_absence_moyen',
-            'ratio_etud_ens', 'budget_par_etud', 'nb_labos', 'taux_rotation_ens']
+            'ratio_etud_ens', 'budget_par_etud', 'taux_rotation_ens']
 CAT1     = ['region', 'type_etablissement']
 
 X1 = df1.drop(columns=DROP1)

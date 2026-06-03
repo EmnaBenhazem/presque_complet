@@ -33,6 +33,9 @@ Thumbs.db
 *.swp
 *.swo
 
+# Claude Code worktrees / local agent data
+.claude/worktrees/
+
 # Database
 *.sqlite
 *.db

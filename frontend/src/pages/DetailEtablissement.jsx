@@ -150,7 +150,6 @@ const DetailEtablissement = () => {
         const budget   = parseFloat(etab.budget_alloue || 0);
         const budgetParEtud = effectif > 0 ? Math.round(budget / effectif) : 5000;
         const typeEtab = etab.type || 'Université';
-        const nbLabos  = typeEtab === 'ECOLE' ? 8 : typeEtab === 'ISET' ? 5 : typeEtab === 'FACULTE' ? 6 : 4;
         setMlLoad(true);
         mlService.predireReussite({
           taux_reussite_an1:  taux1,
@@ -158,7 +157,6 @@ const DetailEtablissement = () => {
           taux_absence_moyen: 15.0,
           ratio_etud_ens:     18,
           budget_par_etud:    Math.max(0, budgetParEtud),
-          nb_labos:           nbLabos,
           taux_rotation_ens:  8.0,
           region:             etab.nom_region || etab.nom_ville || 'Grand Tunis',
           type_etablissement: typeEtab,
@@ -204,7 +202,6 @@ const DetailEtablissement = () => {
     const budget = parseFloat(etablissement.budget_alloue || 0);
     const budgetParEtud = effectif > 0 ? Math.round(budget / effectif) : 5000;
     const typeEtab = etablissement.type || 'Université';
-    const nbLabos = typeEtab === 'ECOLE' ? 8 : typeEtab === 'ISET' ? 5 : typeEtab === 'FACULTE' ? 6 : 4;
     const results = [];
     let an1 = taux1; let an2 = taux2;
     try {
@@ -213,7 +210,7 @@ const DetailEtablissement = () => {
           taux_reussite_an1: an1, taux_reussite_an2: an2,
           taux_absence_moyen: 15.0, ratio_etud_ens: 18,
           budget_par_etud: Math.max(0, budgetParEtud),
-          nb_labos: nbLabos, taux_rotation_ens: 8.0,
+          taux_rotation_ens: 8.0,
           region: etablissement.nom_region || etablissement.nom_ville || 'Grand Tunis',
           type_etablissement: typeEtab,
         });

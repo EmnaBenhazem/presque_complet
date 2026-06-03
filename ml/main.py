@@ -39,7 +39,6 @@ class DataReussite(BaseModel):
     taux_absence_moyen: float = Field(..., ge=0, le=100)
     ratio_etud_ens:     float = Field(..., ge=1)
     budget_par_etud:    int   = Field(..., ge=0)
-    nb_labos:           int   = Field(..., ge=0)
     taux_rotation_ens:  float = Field(..., ge=0, le=100)
     region:             str
     type_etablissement: str

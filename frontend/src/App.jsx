@@ -25,6 +25,7 @@ import EnseignantPlanning from './pages/EnseignantPlanning';
 import EnseignantUniversite from './pages/EnseignantUniversite';
 import EnseignantAbsences from './pages/EnseignantAbsences';
 import EnseignantHistorique from './pages/EnseignantHistorique';
+import EnseignantEtudiantsARisque from './pages/EnseignantEtudiantsARisque';
 import EtudiantDashboard from './pages/dashboards/EtudiantDashboard';
 import EtudiantMesCours from './pages/EtudiantMesCours';
 import EtudiantMesNotes from './pages/EtudiantMesNotes';
@@ -115,6 +116,7 @@ function AppRoutes() {
               <Route path="directeur/etudiants-risque" element={<EtudiantsRisqueDirecteur />} />
               <Route path="enseignant" element={<EnseignantDashboard />} />
               <Route path="enseignant/etudiants" element={<EnseignantGestionEtudiants />} />
+              <Route path="enseignant/etudiants-risque" element={<EnseignantEtudiantsARisque />} />
               <Route path="enseignant/classes" element={<EnseignantClasses />} />
               <Route path="enseignant/notes" element={<EnseignantNotes />} />
               <Route path="enseignant/planning" element={<EnseignantPlanning />} />

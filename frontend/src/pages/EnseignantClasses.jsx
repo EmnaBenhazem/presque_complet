@@ -18,14 +18,14 @@ import { ArrowForward, Groups, Person, TrendingUp, TrendingDown, Add } from '@mu
 
 // ── PALETTE ────────────────────────────────────────────────────────────
 const COLORS = {
-  primary: '#1E3A8A',
-  secondary: '#3B82F6',
-  accent: '#06B6D4',
-  success: '#10B981',
-  warning: '#F59E0B',
-  danger: '#EF4444',
-  purple: '#8B5CF6',
-  bg: '#F0F4FF',
+  primary:   '#1A3A6B',
+  secondary: '#4D9FFF',
+  accent:    '#85BFFF',
+  success:   '#06D6A0',
+  warning:   '#FF6B35',
+  danger:    '#EF4444',
+  purple:    '#7B2CBF',
+  bg:        '#EAF4FF',
 };
 
 // ── MINI PROGRESS BAR ─────────────────────────────────────────────────

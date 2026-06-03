@@ -418,7 +418,6 @@ function NationalMLPanel({ data }) {
       taux_absence_moyen: Math.round(avgAbs * 10) / 10,
       ratio_etud_ens:     Math.round((nbEtudiants / nbEnseignants) * 10) / 10,
       budget_par_etud:    1500,
-      nb_labos:           5,
       taux_rotation_ens:  8.0,
       region:             'Tunis',
       type_etablissement: 'universite',

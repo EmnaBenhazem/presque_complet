@@ -15,7 +15,6 @@ an1  = np.clip(an1, 40, 95)
 abs_ = rng.uniform(5, 30, n)
 ratio= rng.uniform(15, 45, n)
 budget= rng.integers(1500, 8000, n)
-labos = rng.integers(1, 20, n)
 rot   = rng.uniform(5, 30, n)
 
 taux_actuel = (
@@ -24,7 +23,6 @@ taux_actuel = (
     - 0.18 * abs_
     - 0.04 * ratio
     + 0.001 * budget
-    + 0.15 * labos
     - 0.06 * rot
     + rng.normal(0, 2.5, n)
 )
@@ -39,7 +37,6 @@ df1 = pd.DataFrame({
     'taux_absence_moyen': abs_.round(2),
     'ratio_etud_ens':     ratio.round(2),
     'budget_par_etud':    budget,
-    'nb_labos':           labos,
     'taux_rotation_ens':  rot.round(2),
     'taux_reussite_actuel': taux_actuel,
 })

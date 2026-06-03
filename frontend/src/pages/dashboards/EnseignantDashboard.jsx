@@ -33,8 +33,9 @@ import {
   Snackbar,
   Tooltip,
   Autocomplete,
+  TablePagination,
 } from '@mui/material';
-import { Close, InfoOutlined, Groups, Download, Add, EventNote, CheckCircle, RadioButtonUnchecked, ExpandMore, ExpandLess, History, DeleteOutline, PersonSearch } from '@mui/icons-material';
+import { Close, InfoOutlined, Groups, Download, Add, EventNote, CheckCircle, RadioButtonUnchecked, ExpandMore, ExpandLess, History, DeleteOutline, PersonSearch, WarningAmberRounded } from '@mui/icons-material';
 import {
   BarChart,
   Bar,
@@ -55,22 +56,39 @@ import {
   Pie,
   Cell,
 } from 'recharts';
+import { keyframes } from '@mui/system';
 import api from '../../services/api';
-import { MLSection } from '../../components/ML/MLPredictions';
+import AlertesCritiquesDialog from '../../components/Enseignant/AlertesCritiquesDialog';
 
 // ── PALETTE ────────────────────────────────────────────────────────────
-const COLORS = {
-  primary: '#1E3A8A',
-  secondary: '#3B82F6',
-  accent: '#06B6D4',
-  success: '#10B981',
-  warning: '#F59E0B',
-  danger: '#EF4444',
-  purple: '#8B5CF6',
-  bg: '#F0F4FF',
+const C = {
+  navy:   '#1A3A6B',
+  blue:   '#4D9FFF',
+  blueB:  '#85BFFF',
+  blueL:  '#EAF4FF',
+  orange: '#FF6B35',
+  green:  '#06D6A0',
+  yellow: '#FFD60A',
+  purple: '#7B2CBF',
 };
 
-const PIE_COLORS = ['#EF4444', '#F59E0B', '#10B981', '#3B82F6', '#8B5CF6'];
+// Legacy alias — keeps all unchanged code compiling
+const COLORS = {
+  primary:   C.navy,
+  secondary: C.blue,
+  accent:    C.blueB,
+  success:   C.green,
+  warning:   C.orange,
+  danger:    '#EF4444',
+  purple:    C.purple,
+  bg:        '#F0F4FF',
+};
+
+// ── KEYFRAMES ──────────────────────────────────────────────────────────
+const fadeUp = keyframes`from{opacity:0;transform:translateY(20px);}to{opacity:1;transform:translateY(0);}`;
+const popIn  = keyframes`from{opacity:0;transform:scale(0.88);}to{opacity:1;transform:scale(1);}`;
+
+const PIE_COLORS = ['#EF4444', C.orange, C.green, C.blue, C.purple];
 
 // ── INFO MODAL CONFIGS ─────────────────────────────────────────────────
 const CARD_INFO_CONFIGS = {
@@ -330,12 +348,14 @@ const EnseignantDashboard = () => {
   const [selectedCourse, setSelectedCourse] = useState('');
   const [selectedMatiere, setSelectedMatiere] = useState('');
   const [selectedGroupe, setSelectedGroupe] = useState('');
+  const [selectedStudentGroupe, setSelectedStudentGroupe] = useState('');
   const [selectedPeriode, setSelectedPeriode] = useState('annee');
   const [loading, setLoading] = useState(true);
   const [enseignantData, setEnseignantData] = useState(null);
   const [matieres, setMatieres] = useState([]);
   const [matieresForm, setMatieresForm] = useState([]);
   const [groupes, setGroupes] = useState([]);
+  const [groupesParSpec, setGroupesParSpec] = useState([]);
   const [stats, setStats] = useState(null);
   const [statsParMatiere, setStatsParMatiere] = useState([]);
   const [statsLoading, setStatsLoading] = useState(false);
@@ -349,6 +369,13 @@ const EnseignantDashboard = () => {
   const [seancesProchaines, setSeancesProchaines] = useState([]);
   const [infoModal, setInfoModal] = useState({ open: false, key: null });
   const [chartsData, setChartsData] = useState(null);
+  const [risquePage, setRisquePage] = useState(0);
+  const RISQUE_ROWS = 5;
+
+  // ── Alertes critiques (popup à la connexion) ──────────────────────────
+  const [alertesCritiques, setAlertesCritiques] = useState([]);
+  const [alertesDialogOpen, setAlertesDialogOpen] = useState(false);
+  const [matieresARisque, setMatieresARisque] = useState([]);
 
   // ── Absences ─────────────────────────────────────────────────────────
   const [absenceDialogOpen, setAbsenceDialogOpen] = useState(false);
@@ -513,6 +540,7 @@ const EnseignantDashboard = () => {
 
   const handleMatiereChange = (idSpecialite) => {
     setSelectedCourse(idSpecialite);
+    setSelectedStudentGroupe('');
     if (!idSpecialite) return;
     const matiere = matieres.find((m) => String(m.id_specialite) === String(idSpecialite));
     if (matiere) setSelectedGroupe(matiere.type_niveau);
@@ -550,20 +578,36 @@ const EnseignantDashboard = () => {
         setMatieres(filtersRes.data.data.matieres);
         setGroupes(filtersRes.data.data.groupes);
         setMatieresForm(filtersRes.data.data.matieresForm || []);
+        setGroupesParSpec(filtersRes.data.data.groupesParSpec || []);
 
         // All dashboard data in parallel — failures are isolated
-        const [statsRes, parMatiereRes, risqueRes, chartsRes, planningRes] = await Promise.allSettled([
+        const [statsRes, parMatiereRes, risqueRes, chartsRes, planningRes, alertesRes, matRisqueRes] = await Promise.allSettled([
           api.get('/enseignant/dashboard/stats'),
           api.get('/enseignant/dashboard/stats-par-matiere'),
           api.get('/enseignant/dashboard/etudiants-a-risque'),
           api.get('/enseignant/dashboard/charts'),
           api.get('/enseignant/dashboard/planning?annee=2025-2026'),
+          api.get('/enseignant/dashboard/alertes-critiques'),
+          api.get('/enseignant/dashboard/matieres-a-risque'),
         ]);
 
         if (statsRes.status === 'fulfilled') setStats(statsRes.value.data.data);
         if (parMatiereRes.status === 'fulfilled') setStatsParMatiere(parMatiereRes.value.data.data);
-        if (risqueRes.status === 'fulfilled') setEtudiantsARisque(risqueRes.value.data.data);
+        if (risqueRes.status === 'fulfilled') { setEtudiantsARisque(risqueRes.value.data.data); setRisquePage(0); }
         if (chartsRes.status === 'fulfilled') setChartsData(chartsRes.value.data.data);
+
+        if (matRisqueRes.status === 'fulfilled') setMatieresARisque(matRisqueRes.value.data.data || []);
+
+        if (alertesRes.status === 'fulfilled') {
+          const alertes = alertesRes.value.data.data || [];
+          setAlertesCritiques(alertes);
+          // Popup auto : une seule fois par session de connexion
+          const dejaVu = sessionStorage.getItem('alertesCritiquesVues');
+          if (alertes.length > 0 && !dejaVu) {
+            setAlertesDialogOpen(true);
+            sessionStorage.setItem('alertesCritiquesVues', '1');
+          }
+        }
 
         if (planningRes.status === 'fulfilled') {
           const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -593,19 +637,22 @@ const EnseignantDashboard = () => {
         const params = new URLSearchParams();
         if (selectedCourse) params.append('id_specialite', selectedCourse);
         if (selectedGroupe) params.append('type_niveau', selectedGroupe);
+        if (selectedStudentGroupe) params.append('groupe', selectedStudentGroupe);
         if (selectedPeriode && selectedPeriode !== 'annee') params.append('periode', selectedPeriode);
 
-        // Stats cards + Synthèse par matière both re-fetch with same filters
         const parMatiereParams = new URLSearchParams();
         if (selectedGroupe) parMatiereParams.append('type_niveau', selectedGroupe);
+        if (selectedStudentGroupe) parMatiereParams.append('groupe', selectedStudentGroupe);
         if (selectedPeriode && selectedPeriode !== 'annee') parMatiereParams.append('periode', selectedPeriode);
 
         const risqueParams = new URLSearchParams();
         if (selectedCourse) risqueParams.append('id_specialite', selectedCourse);
         if (selectedGroupe) risqueParams.append('type_niveau', selectedGroupe);
+        if (selectedStudentGroupe) risqueParams.append('groupe', selectedStudentGroupe);
 
         const chartsParams = new URLSearchParams();
         if (selectedCourse) chartsParams.append('id_specialite', selectedCourse);
+        if (selectedStudentGroupe) chartsParams.append('groupe', selectedStudentGroupe);
 
         const [statsRes, parMatiereRes, risqueRes, chartsRes] = await Promise.allSettled([
           api.get(`/enseignant/dashboard/stats?${params.toString()}`),
@@ -616,7 +663,7 @@ const EnseignantDashboard = () => {
 
         if (statsRes.status === 'fulfilled') setStats(statsRes.value.data.data);
         if (parMatiereRes.status === 'fulfilled') setStatsParMatiere(parMatiereRes.value.data.data);
-        if (risqueRes.status === 'fulfilled') setEtudiantsARisque(risqueRes.value.data.data);
+        if (risqueRes.status === 'fulfilled') { setEtudiantsARisque(risqueRes.value.data.data); setRisquePage(0); }
         if (chartsRes.status === 'fulfilled') setChartsData(chartsRes.value.data.data);
       } catch (error) {
         console.error('Erreur rechargement stats:', error);
@@ -625,7 +672,7 @@ const EnseignantDashboard = () => {
       }
     };
     fetchStats();
-  }, [selectedCourse, selectedGroupe, selectedPeriode]);
+  }, [selectedCourse, selectedGroupe, selectedStudentGroupe, selectedPeriode]);
 
   // ── DATA (from API) ────────────────────────────────────────────────────
   const distributionNotes = chartsData?.distributionNotes ?? [];
@@ -773,18 +820,19 @@ const EnseignantDashboard = () => {
               <Groups sx={{ fontSize: 20 }} />
             </IconButton>
           </Tooltip>
-          <Tooltip title="Exporter rapport">
+          <Tooltip title="Étudiants à risque">
             <IconButton
+              onClick={() => navigate('/dashboard/enseignant/etudiants-risque')}
               sx={{
                 width: 44, height: 44, borderRadius: '14px',
-                background: COLORS.secondary,
+                background: COLORS.danger,
                 color: '#fff',
                 transition: 'all 0.3s ease',
-                boxShadow: '0 3px 10px rgba(59,130,246,0.4)',
-                '&:hover': { background: '#2563EB', transform: 'translateY(-2px)', boxShadow: '0 5px 16px rgba(59,130,246,0.5)' },
+                boxShadow: '0 3px 10px rgba(239,68,68,0.4)',
+                '&:hover': { background: '#DC2626', transform: 'translateY(-2px)', boxShadow: '0 5px 16px rgba(239,68,68,0.5)' },
               }}
             >
-              <Download sx={{ fontSize: 20 }} />
+              <WarningAmberRounded sx={{ fontSize: 20 }} />
             </IconButton>
           </Tooltip>
           <Tooltip title="Nouvelle séance">
@@ -805,77 +853,65 @@ const EnseignantDashboard = () => {
         </Box>
       </Box>
 
-      {/* ── Prédictions ML ── */}
-      <Box sx={{ mb: 3 }}>
-        <MLSection modeles={['m2', 'm3']} />
-      </Box>
-
-      {/* ── Recommandations IA ── */}
-      <Box sx={{ mb: 3 }}>
-        <Card sx={{ borderRadius: '20px', overflow: 'hidden', border: '1.5px solid #C7D9F5', boxShadow: '0 4px 20px rgba(77,159,255,0.08)' }}>
-          <Box sx={{
-            px: 3, py: 2.5,
-            borderBottom: `1px solid #C7D9F5`,
-            background: `linear-gradient(135deg, #EAF4FF 0%, #DBEEFF 100%)`,
+      {/* ── BANDEAU ALERTES CRITIQUES ──────────────────────────────── */}
+      {alertesCritiques.length > 0 && (
+        <Box
+          onClick={() => setAlertesDialogOpen(true)}
+          sx={{
+            mb: 3, px: 2.5, py: 1.8, borderRadius: '16px', cursor: 'pointer',
+            background: 'linear-gradient(135deg, #FEE2E2 0%, #FFF5F5 100%)',
+            border: '1.5px solid #FECACA',
             display: 'flex', alignItems: 'center', gap: 2,
+            transition: 'all 0.22s ease',
+            '&:hover': { transform: 'translateY(-2px)', boxShadow: '0 8px 24px rgba(239,68,68,0.18)' },
+          }}
+        >
+          <Box sx={{
+            width: 44, height: 44, borderRadius: '12px', background: '#fff',
+            border: '1.5px solid #FECACA', display: 'flex', alignItems: 'center',
+            justifyContent: 'center', flexShrink: 0,
+            animation: `${popIn} 0.4s ease both`,
           }}>
-            <Box sx={{ width: 52, height: 52, borderRadius: '14px', background: 'linear-gradient(135deg, #1A3A6B, #4D9FFF)', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', flexShrink: 0, boxShadow: '0 4px 14px rgba(77,159,255,0.3)' }}>
-              🤖
-            </Box>
-            <Box sx={{ flex: 1 }}>
-              <Typography sx={{ fontWeight: 900, color: '#1A3A6B', fontSize: '1.1rem', letterSpacing: '-0.3px' }}>
-                Recommandations IA
-              </Typography>
-              <Typography sx={{ fontSize: '0.72rem', color: '#8A9BB0' }}>
-                Analyse intelligente de vos données pédagogiques
-              </Typography>
-            </Box>
-            <Chip label="IA ACTIVE" size="small" sx={{ background: 'linear-gradient(135deg, #1A3A6B, #4D9FFF)', color: '#fff', fontWeight: 800, fontSize: '0.7rem', borderRadius: '8px', border: 'none' }} />
+            <WarningAmberRounded sx={{ color: '#EF4444', fontSize: 26 }} />
           </Box>
-          <CardContent sx={{ p: 3 }}>
-            {recommandations.map((rec, index) => (
-              <Box
-                key={index}
-                sx={{
-                  mb: index < recommandations.length - 1 ? 2 : 0,
-                  p: 2,
-                  background: rec.bg,
-                  borderRadius: 2,
-                  border: `1px solid ${rec.border}`,
-                }}
-              >
-                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1, color: rec.color }}>
-                  {rec.titre}
-                </Typography>
-                {rec.items.map((item, i) => (
-                  <Box key={i} sx={{ display: 'flex', gap: 1, mb: 0.5 }}>
-                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>•</Typography>
-                    <Typography variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.5 }}>{item}</Typography>
-                  </Box>
-                ))}
-              </Box>
-            ))}
-          </CardContent>
-        </Card>
-      </Box>
-
-
+          <Box sx={{ flex: 1 }}>
+            <Typography sx={{ fontWeight: 800, color: '#991B1B', fontSize: '0.95rem' }}>
+              {alertesCritiques.length} étudiant{alertesCritiques.length > 1 ? 's' : ''} en situation critique
+            </Typography>
+            <Typography sx={{ fontSize: '0.78rem', color: '#B91C1C' }}>
+              Cliquez pour voir le détail (groupe, spécialité, matière et raisons)
+            </Typography>
+          </Box>
+          <Button
+            size="small"
+            variant="contained"
+            sx={{
+              borderRadius: '10px', textTransform: 'none', fontWeight: 700, flexShrink: 0,
+              background: 'linear-gradient(135deg, #EF4444 0%, #DC2626 100%)',
+              boxShadow: '0 3px 10px rgba(239,68,68,0.3)',
+              '&:hover': { boxShadow: '0 5px 16px rgba(239,68,68,0.45)' },
+            }}
+          >
+            Voir les alertes
+          </Button>
+        </Box>
+      )}
 
       {/* ── FILTERS ────────────────────────────────────────────────── */}
-      <Box sx={{ mb: 3, display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-        {/* Spécialité / Classe */}
+      <Box sx={{ mb: 3, p: 2, borderRadius: '16px', background: '#F8FAFF', border: '1.5px solid #E0E7FF', display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
+        {/* 1. Spécialité */}
         <TextField
           select
           value={selectedCourse}
           onChange={(e) => {
-            setSelectedMatiere(''); // reset matière when class changes
+            setSelectedMatiere('');
             handleMatiereChange(e.target.value);
           }}
-          label="Spécialité / Classe"
-          sx={{ minWidth: 240 }}
+          label="Spécialité"
+          sx={{ minWidth: 200 }}
           size="small"
         >
-          <MenuItem value="">Toutes les spécialités</MenuItem>
+          <MenuItem value="">Toutes</MenuItem>
           {matieres.map((m) => (
             <MenuItem key={m.id_specialite} value={m.id_specialite}>
               {m.nom_specialite}
@@ -883,7 +919,27 @@ const EnseignantDashboard = () => {
           ))}
         </TextField>
 
-        {/* Matière — 7 sujets réels, filtrés par la spécialité choisie */}
+        {/* 2. Groupe (filtré par spécialité) */}
+        <TextField
+          select
+          value={selectedStudentGroupe}
+          onChange={(e) => setSelectedStudentGroupe(e.target.value)}
+          label="Groupe"
+          sx={{ minWidth: 130 }}
+          size="small"
+          disabled={!selectedCourse}
+        >
+          <MenuItem value="">Tous les groupes</MenuItem>
+          {groupesParSpec
+            .filter(g => !selectedCourse || String(g.id_specialite) === String(selectedCourse))
+            .map((g) => (
+              <MenuItem key={g.groupe} value={g.groupe}>
+                {g.groupe} ({g.nb_etudiants})
+              </MenuItem>
+            ))}
+        </TextField>
+
+        {/* 3. Matière */}
         <TextField
           select
           value={selectedMatiere}
@@ -900,10 +956,11 @@ const EnseignantDashboard = () => {
             } else {
               setSelectedCourse('');
               setSelectedGroupe('');
+              setSelectedStudentGroupe('');
             }
           }}
           label="Matière"
-          sx={{ minWidth: 220 }}
+          sx={{ minWidth: 200 }}
           size="small"
         >
           <MenuItem value="">Toutes les matières</MenuItem>
@@ -917,71 +974,173 @@ const EnseignantDashboard = () => {
           ))}
         </TextField>
 
+        {/* 4. Période */}
         <TextField
           select
           value={selectedPeriode}
           onChange={(e) => setSelectedPeriode(e.target.value)}
           label="Période"
-          sx={{ minWidth: 140 }}
+          sx={{ minWidth: 150 }}
           size="small"
         >
           <MenuItem value="annee">Année complète</MenuItem>
           <MenuItem value="s1">Semestre 1</MenuItem>
           <MenuItem value="s2">Semestre 2</MenuItem>
         </TextField>
+
+        {/* Reset si groupe actif */}
+        {selectedStudentGroupe && (
+          <Chip
+            label={`Groupe ${selectedStudentGroupe} ✕`}
+            size="small"
+            onClick={() => setSelectedStudentGroupe('')}
+            sx={{ background: '#EDE9FE', color: C.purple, fontWeight: 700, cursor: 'pointer',
+              '&:hover': { background: '#DDD6FE' } }}
+          />
+        )}
+
         <Box sx={{ flex: 1 }} />
-        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-          {statsLoading ? '🔄 Mise à jour...' : `🕒 Mis à jour: ${new Date().toLocaleDateString('fr-FR')}`}
+
+        <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.78rem' }}>
+          {statsLoading ? '🔄 Mise à jour...' : `🕒 Mis à jour : ${new Date().toLocaleDateString('fr-FR')}`}
         </Typography>
       </Box>
 
       {/* ── STATS CARDS ────────────────────────────────────────────── */}
-      <Grid container spacing={3} sx={{ mb: 4 }}>
+      <Grid container spacing={2.5} sx={{ mb: 3 }}>
         {[
-          { icon: '👥', label: 'Étudiants',      value: stats?.total_etudiants   ?? (statsLoading ? '…' : '—'), color: COLORS.secondary, bg: `linear-gradient(135deg, ${COLORS.secondary}08, ${COLORS.accent}08)` },
-          { icon: '🎓', label: 'Spécialités',     value: stats?.nb_specialites    ?? (statsLoading ? '…' : '—'), color: COLORS.purple,    bg: `linear-gradient(135deg, ${COLORS.purple}08, ${COLORS.purple}15)` },
-          { icon: '📚', label: 'Matières',        value: stats?.nb_matieres       ?? (statsLoading ? '…' : '—'), color: COLORS.accent,    bg: `linear-gradient(135deg, ${COLORS.accent}08, ${COLORS.accent}15)` },
-          { icon: '📊', label: 'Moyenne classe',  value: stats ? `${stats.moyenne_classe}/20` : (statsLoading ? '…' : '—'), color: COLORS.success, bg: `linear-gradient(135deg, ${COLORS.success}08, ${COLORS.success}15)` },
-          { icon: '✅', label: 'Taux réussite',   value: stats ? `${stats.taux_reussite}%`    : (statsLoading ? '…' : '—'), color: COLORS.warning, bg: `linear-gradient(135deg, ${COLORS.warning}08, ${COLORS.warning}15)` },
-          { icon: '⚠️', label: 'À risque',        value: stats?.nb_a_risque       ?? (statsLoading ? '…' : '—'), color: COLORS.danger,    bg: `linear-gradient(135deg, ${COLORS.danger}08, ${COLORS.danger}15)` },
-          { icon: '📋', label: 'Absences',        value: stats?.nb_absences       ?? (statsLoading ? '…' : '—'), color: '#F59E0B',        bg: `linear-gradient(135deg, #F59E0B08, #F59E0B15)` },
-        ].map((s) => (
+          { icon: '👥', label: 'Étudiants',      value: stats?.total_etudiants   ?? (statsLoading ? '…' : '—'), accent: C.blue   },
+          { icon: '📊', label: 'Moyenne classe',  value: stats ? `${stats.moyenne_classe}/20` : (statsLoading ? '…' : '—'), accent: C.green  },
+          { icon: '✅', label: 'Taux réussite',   value: stats ? `${stats.taux_reussite}%`    : (statsLoading ? '…' : '—'), accent: C.orange },
+          { icon: '⚠️', label: 'À risque',        value: stats?.nb_a_risque       ?? (statsLoading ? '…' : '—'), accent: '#EF4444'},
+          { icon: '📋', label: 'Absences',        value: stats?.nb_absences       ?? (statsLoading ? '…' : '—'), accent: C.yellow },
+        ].map((s, idx) => (
           <Grid item xs={6} sm={4} md key={s.label}>
-            <Card
+            <Box
               sx={{
-                borderRadius: 3,
-                border: '1.5px solid #EAF4FF',
-                background: s.bg,
+                borderRadius: '20px',
+                background: `${s.accent}12`,
+                border: `1.5px solid ${s.accent}22`,
+                p: 2.5,
+                animation: `${fadeUp} 0.4s ease both`,
+                animationDelay: `${idx * 0.08}s`,
+                transition: 'transform 0.22s, box-shadow 0.22s',
+                '&:hover': {
+                  transform: 'translateY(-4px)',
+                  boxShadow: `0 8px 28px ${s.accent}25`,
+                },
               }}
             >
-              <CardContent sx={{ p: 2.5 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1 }}>
-                  <Box
-                    sx={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 2,
-                      background: s.color,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '1.2rem',
-                    }}
-                  >
-                    {s.icon}
-                  </Box>
-                  <Typography variant="body2" sx={{ color: 'text.secondary', fontWeight: 600 }}>
-                    {s.label}
-                  </Typography>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1.5 }}>
+                <Box sx={{
+                  width: 44, height: 44, borderRadius: '50%',
+                  background: `${s.accent}25`,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontSize: '1.3rem', flexShrink: 0,
+                }}>
+                  {s.icon}
                 </Box>
-                <Typography variant="h4" sx={{ fontWeight: 800, color: COLORS.primary }}>
-                  {s.value}
+                <Typography sx={{
+                  fontSize: '0.82rem', fontWeight: 700,
+                  color: `${s.accent}CC` === '#EF4444CC' ? '#C53030' : s.accent,
+                  lineHeight: 1.3,
+                }}>
+                  {s.label}
                 </Typography>
-              </CardContent>
-            </Card>
+              </Box>
+              <Typography sx={{
+                fontWeight: 900, fontSize: '2.2rem',
+                color: C.navy, letterSpacing: '-1px', lineHeight: 1,
+              }}>
+                {s.value}
+              </Typography>
+            </Box>
           </Grid>
         ))}
       </Grid>
+
+      {/* ── Recommandations IA ── */}
+      <Box sx={{ mb: 3 }}>
+        <Card sx={{ borderRadius: '20px', overflow: 'hidden', border: '1.5px solid #C7D9F5', boxShadow: '0 4px 20px rgba(77,159,255,0.08)' }}>
+          <Box sx={{
+            px: 3, py: 2.5,
+            borderBottom: '1px solid #C7D9F5',
+            background: 'linear-gradient(135deg, #EAF4FF 0%, #DBEEFF 100%)',
+            display: 'flex', alignItems: 'center', gap: 2,
+          }}>
+            <Box sx={{ width: 52, height: 52, borderRadius: '14px', background: 'linear-gradient(135deg, #1A3A6B, #4D9FFF)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', flexShrink: 0, boxShadow: '0 4px 14px rgba(77,159,255,0.3)' }}>
+              🤖
+            </Box>
+            <Box sx={{ flex: 1 }}>
+              <Typography sx={{ fontWeight: 900, color: '#1A3A6B', fontSize: '1.1rem', letterSpacing: '-0.3px' }}>
+                Recommandations IA
+              </Typography>
+              <Typography sx={{ fontSize: '0.72rem', color: '#8A9BB0' }}>
+                Analyse intelligente de vos données pédagogiques
+              </Typography>
+            </Box>
+            <Chip label="IA ACTIVE" size="small" sx={{ background: 'linear-gradient(135deg, #1A3A6B, #4D9FFF)', color: '#fff', fontWeight: 800, fontSize: '0.7rem', borderRadius: '8px', border: 'none' }} />
+          </Box>
+          <CardContent sx={{ p: 3 }}>
+            <Grid container spacing={2.5}>
+              {recommandations.map((rec, index) => (
+                <Grid item xs={12} md={6} key={index}>
+                  <Box sx={{
+                    p: 2.5, borderRadius: '16px',
+                    background: rec.bg,
+                    border: `1.5px solid ${rec.border}`,
+                    height: '100%',
+                    display: 'flex', flexDirection: 'column',
+                  }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+                      <Typography sx={{ fontWeight: 800, color: rec.color, fontSize: '0.92rem' }}>
+                        {rec.titre}
+                      </Typography>
+                      <Box sx={{
+                        minWidth: 26, height: 26, borderRadius: '8px',
+                        background: rec.color, color: '#fff',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        fontSize: '0.72rem', fontWeight: 900, px: 0.5, flexShrink: 0,
+                        boxShadow: `0 2px 8px ${rec.color}40`,
+                      }}>
+                        {rec.items.length}
+                      </Box>
+                    </Box>
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                      {rec.items.map((item, i) => (
+                        <Box key={i} sx={{
+                          display: 'flex', alignItems: 'flex-start', gap: 1.5,
+                          p: 1.5, borderRadius: '12px',
+                          background: '#fff',
+                          border: `1px solid ${rec.border}`,
+                          boxShadow: `0 2px 6px ${rec.color}08`,
+                          transition: 'transform 0.18s, box-shadow 0.18s',
+                          '&:hover': {
+                            transform: 'translateX(4px)',
+                            boxShadow: `0 4px 14px ${rec.color}18`,
+                          },
+                        }}>
+                          <Box sx={{
+                            width: 24, height: 24, borderRadius: '7px',
+                            background: `${rec.color}18`, color: rec.color,
+                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            fontSize: '0.7rem', fontWeight: 900, flexShrink: 0,
+                          }}>
+                            {i + 1}
+                          </Box>
+                          <Typography sx={{ fontSize: '0.82rem', color: '#374151', lineHeight: 1.55, fontWeight: 500, pt: 0.15 }}>
+                            {item}
+                          </Typography>
+                        </Box>
+                      ))}
+                    </Box>
+                  </Box>
+                </Grid>
+              ))}
+            </Grid>
+          </CardContent>
+        </Card>
+      </Box>
 
       {/* ── SYNTHÈSE PAR MATIÈRE ───────────────────────────────────── */}
       <Grid container spacing={3} sx={{ mb: 3 }}>
@@ -989,7 +1148,7 @@ const EnseignantDashboard = () => {
           <Card sx={{ borderRadius: 3 }}>
             <CardContent sx={{ p: 3 }}>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-                <Typography variant="h6" sx={{ fontWeight: 700 }}>📚 Synthèse par matière</Typography>
+                <Typography variant="h6" sx={{ fontWeight: 700 }}>🎓 Synthèse par spécialité</Typography>
                 <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                   Cliquez sur une carte pour filtrer le dashboard
                 </Typography>
@@ -1328,19 +1487,22 @@ const EnseignantDashboard = () => {
       <Grid container spacing={3} sx={{ mb: 3 }}>
 
         {/* Étudiants à risque */}
-        <Grid item xs={12} lg={5}>
+        <Grid item xs={12} lg={8}>
           <Card sx={{ borderRadius: 3 }}>
             <CardContent sx={{ p: 3 }}>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
                 <Typography variant="h6" sx={{ fontWeight: 700 }}>🔴 Étudiants à risque</Typography>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  sx={{ borderRadius: 2, fontSize: '0.75rem' }}
-                  onClick={() => setRisqueDialogOpen(true)}
-                >
-                  Voir tous →
-                </Button>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                  {etudiantsARisque.length > 0 && (
+                    <Chip label={`${etudiantsARisque.length} total`} size="small"
+                      sx={{ background: '#FEE2E2', color: '#991B1B', fontWeight: 700, fontSize: '0.72rem' }} />
+                  )}
+                  <Button size="small" variant="outlined"
+                    sx={{ borderRadius: 2, fontSize: '0.75rem' }}
+                    onClick={() => setRisqueDialogOpen(true)}>
+                    Voir tous →
+                  </Button>
+                </Box>
               </Box>
               <TableContainer>
                 <Table size="small">
@@ -1360,46 +1522,64 @@ const EnseignantDashboard = () => {
                         </TableCell>
                       </TableRow>
                     ) : (
-                      etudiantsARisque.map((etudiant, index) => (
-                        <TableRow key={index} sx={{ '&:hover': { background: '#F9FAFB' } }}>
-                          <TableCell sx={{ fontSize: '0.8rem' }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                              <Avatar sx={{ width: 28, height: 28, fontSize: '0.7rem', background: etudiant.statut === 'critique' ? '#FEE2E2' : '#FFF3E0', color: etudiant.statut === 'critique' ? '#991B1B' : '#E65100' }}>
-                                {etudiant.nom.split(' ').map(n => n[0]).join('')}
-                              </Avatar>
-                              {etudiant.nom}
-                            </Box>
-                          </TableCell>
-                          <TableCell sx={{ fontWeight: 700, color: etudiant.moyenne < 8 ? '#EF4444' : '#F59E0B', fontSize: '0.8rem' }}>
-                            {etudiant.moyenne}/20
-                          </TableCell>
-                          <TableCell sx={{ fontSize: '0.75rem', color: 'text.secondary', maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {etudiant.specialite}
-                          </TableCell>
-                          <TableCell>
-                            <Chip
-                              label={etudiant.statut === 'critique' ? 'Critique' : 'Attention'}
-                              size="small"
-                              sx={{
-                                background: etudiant.statut === 'critique' ? '#FEE2E2' : '#FFF3E0',
-                                color: etudiant.statut === 'critique' ? '#991B1B' : '#E65100',
-                                fontWeight: 700,
-                                fontSize: '0.7rem',
-                              }}
-                            />
-                          </TableCell>
-                        </TableRow>
-                      ))
+                      etudiantsARisque
+                        .slice(risquePage * RISQUE_ROWS, risquePage * RISQUE_ROWS + RISQUE_ROWS)
+                        .map((etudiant, index) => (
+                          <TableRow key={index} sx={{ '&:hover': { background: '#F9FAFB' } }}>
+                            <TableCell sx={{ fontSize: '0.8rem' }}>
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <Avatar sx={{ width: 28, height: 28, fontSize: '0.7rem', background: etudiant.statut === 'critique' ? '#FEE2E2' : '#FFF3E0', color: etudiant.statut === 'critique' ? '#991B1B' : '#E65100' }}>
+                                  {etudiant.nom.split(' ').map(n => n[0]).join('')}
+                                </Avatar>
+                                {etudiant.nom}
+                              </Box>
+                            </TableCell>
+                            <TableCell sx={{ fontWeight: 700, color: etudiant.moyenne < 8 ? '#EF4444' : '#F59E0B', fontSize: '0.8rem' }}>
+                              {etudiant.moyenne}/20
+                            </TableCell>
+                            <TableCell sx={{ fontSize: '0.75rem', color: 'text.secondary', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {etudiant.specialite}
+                            </TableCell>
+                            <TableCell>
+                              <Chip
+                                label={etudiant.statut === 'critique' ? 'Critique' : 'Attention'}
+                                size="small"
+                                sx={{
+                                  background: etudiant.statut === 'critique' ? '#FEE2E2' : '#FFF3E0',
+                                  color: etudiant.statut === 'critique' ? '#991B1B' : '#E65100',
+                                  fontWeight: 700, fontSize: '0.7rem',
+                                }}
+                              />
+                            </TableCell>
+                          </TableRow>
+                        ))
                     )}
                   </TableBody>
                 </Table>
               </TableContainer>
+              {etudiantsARisque.length > RISQUE_ROWS && (
+                <TablePagination
+                  component="div"
+                  count={etudiantsARisque.length}
+                  page={risquePage}
+                  onPageChange={(_, p) => setRisquePage(p)}
+                  rowsPerPage={RISQUE_ROWS}
+                  rowsPerPageOptions={[]}
+                  labelDisplayedRows={({ from, to, count }) => `${from}–${to} sur ${count}`}
+                  sx={{
+                    borderTop: '1px solid #EEF2FF', mt: 0.5,
+                    '& .MuiTablePagination-toolbar': { minHeight: 44, px: 1 },
+                    '& .MuiTablePagination-displayedRows': { fontSize: '0.78rem', color: '#6B7280' },
+                    '& .MuiIconButton-root': { borderRadius: '10px', '&:hover': { background: '#EFF6FF' } },
+                  }}
+                />
+              )}
             </CardContent>
           </Card>
         </Grid>
 
         {/* Séances à venir */}
-        <Grid item xs={12} lg={3}>
+        <Grid item xs={12} lg={4}>
           <Card sx={{ borderRadius: 3, height: '100%' }}>
             <CardContent sx={{ p: 3 }}>
               <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>📅 Prochaines séances</Typography>
@@ -1454,8 +1634,111 @@ const EnseignantDashboard = () => {
 
       </Grid>
 
+      {/* ── MATIÈRES LES PLUS À RISQUE ──────────────────────────────── */}
+      <Grid container spacing={3} sx={{ mb: 3 }}>
+        <Grid item xs={12}>
+          <Card sx={{ borderRadius: 3 }}>
+            <CardContent sx={{ p: 3 }}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2.5 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
+                  <Typography variant="h6" sx={{ fontWeight: 700 }}>📚 Matières les plus à risque</Typography>
+                  <Tooltip title="Matières où le plus d'étudiants ont une moyenne &lt; 10/20 (d'après les notes saisies)">
+                    <InfoOutlined sx={{ fontSize: 17, color: '#8A9BB0' }} />
+                  </Tooltip>
+                </Box>
+                {matieresARisque.length > 0 && (
+                  <Chip label={`${matieresARisque.length} matière${matieresARisque.length > 1 ? 's' : ''}`} size="small"
+                    sx={{ background: '#FFF3E0', color: '#E65100', fontWeight: 700, fontSize: '0.72rem' }} />
+                )}
+              </Box>
+
+              {matieresARisque.length === 0 ? (
+                <Typography variant="body2" sx={{ color: 'text.secondary', textAlign: 'center', py: 4 }}>
+                  Aucune matière à risque (notes insuffisantes ou tous les étudiants ≥ 10/20).
+                </Typography>
+              ) : (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.2 }}>
+                  {matieresARisque.map((m, i) => {
+                    const maxRisque = matieresARisque[0]?.nb_a_risque || 1;
+                    const barColor = m.taux_echec >= 50 ? '#EF4444' : m.taux_echec >= 25 ? '#F59E0B' : '#3B82F6';
+                    return (
+                      <Box
+                        key={m.id_matiere}
+                        sx={{
+                          display: 'flex', alignItems: 'center', gap: 2,
+                          p: 1.8, borderRadius: '14px',
+                          background: i === 0 ? 'linear-gradient(135deg, #FEF2F2, #FFF7F7)' : '#FAFBFF',
+                          border: `1.5px solid ${i === 0 ? '#FECACA' : '#EEF2FF'}`,
+                          transition: 'all 0.2s',
+                          '&:hover': { transform: 'translateX(3px)', boxShadow: `0 4px 14px ${barColor}18` },
+                        }}
+                      >
+                        {/* Rang */}
+                        <Box sx={{
+                          width: 30, height: 30, borderRadius: '9px', flexShrink: 0,
+                          background: i === 0 ? '#EF4444' : '#E0E7FF',
+                          color: i === 0 ? '#fff' : '#4D6B95',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          fontWeight: 900, fontSize: '0.82rem',
+                        }}>
+                          {i + 1}
+                        </Box>
+
+                        {/* Nom + spécialité + barre */}
+                        <Box sx={{ flex: 1, minWidth: 0 }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.6, flexWrap: 'wrap' }}>
+                            <Typography sx={{ fontWeight: 800, color: '#1A3A6B', fontSize: '0.9rem' }}>
+                              {m.nom_matiere}
+                            </Typography>
+                            <Chip label={m.specialite} size="small"
+                              sx={{ background: '#EAF4FF', color: '#1A3A6B', fontWeight: 600, fontSize: '0.64rem', height: 19, maxWidth: 200 }} />
+                          </Box>
+                          <LinearProgress
+                            variant="determinate"
+                            value={(m.nb_a_risque / maxRisque) * 100}
+                            sx={{
+                              height: 7, borderRadius: 4, background: '#EEF2FF',
+                              '& .MuiLinearProgress-bar': { background: `linear-gradient(90deg, ${barColor}CC, ${barColor})`, borderRadius: 4 },
+                            }}
+                          />
+                        </Box>
+
+                        {/* Stats */}
+                        <Box sx={{ textAlign: 'center', flexShrink: 0, minWidth: 70 }}>
+                          <Typography sx={{ fontWeight: 900, fontSize: '1.1rem', color: barColor, lineHeight: 1 }}>
+                            {m.nb_a_risque}
+                            <Box component="span" sx={{ fontSize: '0.72rem', color: '#8A9BB0', fontWeight: 600 }}>
+                              /{m.nb_total}
+                            </Box>
+                          </Typography>
+                          <Typography sx={{ fontSize: '0.64rem', color: '#8A9BB0', mt: 0.2 }}>à risque</Typography>
+                        </Box>
+                        <Box sx={{ textAlign: 'center', flexShrink: 0, minWidth: 62 }}>
+                          <Typography sx={{ fontWeight: 800, fontSize: '0.92rem', color: m.moyenne_matiere < 8 ? '#EF4444' : '#F59E0B', lineHeight: 1 }}>
+                            {m.moyenne_matiere}/20
+                          </Typography>
+                          <Typography sx={{ fontSize: '0.64rem', color: '#8A9BB0', mt: 0.2 }}>moy. matière</Typography>
+                        </Box>
+                      </Box>
+                    );
+                  })}
+                </Box>
+              )}
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
+
       {/* Info Modal */}
       <InfoModal open={infoModal.open} onClose={closeInfo} config={CARD_INFO_CONFIGS[infoModal.key]} />
+
+      {/* Alertes critiques — popup connexion */}
+      <AlertesCritiquesDialog
+        open={alertesDialogOpen}
+        onClose={() => setAlertesDialogOpen(false)}
+        alertes={alertesCritiques}
+        onVoirDetail={() => { setAlertesDialogOpen(false); navigate('/dashboard/enseignant/etudiants-risque'); }}
+      />
 
       {/* ── Nouvelle séance dialog ─────────────────────────────────── */}
       <Dialog

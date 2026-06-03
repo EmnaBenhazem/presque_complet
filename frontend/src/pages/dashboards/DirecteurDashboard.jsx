@@ -352,8 +352,11 @@ const DirecteurDashboard = () => {
   const [performanceData, setPerformanceData] = useState([]);
   const [mlPred,         setMlPred]         = useState(null);
   const [mlPredLoad,     setMlPredLoad]     = useState(false);
-  const [mlPerfPred,     setMlPerfPred]     = useState(null);
-  const [mlPerfLoad,     setMlPerfLoad]     = useState(false);
+  const [mlPerfPred,        setMlPerfPred]        = useState(null);
+  const [mlPerfLoad,        setMlPerfLoad]        = useState(false);
+  const [mlPerfProjection,  setMlPerfProjection]  = useState([]);
+  const [mlPerfProjLoading, setMlPerfProjLoading] = useState(false);
+  const [mlPerfProjMode,    setMlPerfProjMode]    = useState('annee');
   const [detailML,       setDetailML]       = useState(null);
   const [mlProjection,   setMlProjection]   = useState([]);
   const [mlProjLoading,  setMlProjLoading]  = useState(false);
@@ -470,6 +473,26 @@ const DirecteurDashboard = () => {
     }
   };
 
+  const projeterPerformance = async () => {
+    if (!mlDefaultData.m3 || !mlPerfPred) return;
+    setMlPerfProjLoading(true);
+    setMlPerfProjection([]);
+    const results = [];
+    let moyPrec = mlPerfPred.moyenne_finale_predite;
+    try {
+      for (let year = 2026; year <= 2030; year++) {
+        const { data } = await mlService.predirePerformance({ ...mlDefaultData.m3, moy_semestre_prec: moyPrec });
+        results.push({ annee: `${year}`, moyenne: data.moyenne_finale_predite, couleur: data.couleur, mention: data.mention, predicted: true });
+        moyPrec = data.moyenne_finale_predite;
+      }
+      setMlPerfProjection(results);
+    } catch (e) {
+      console.error('Projection performance error:', e);
+    } finally {
+      setMlPerfProjLoading(false);
+    }
+  };
+
   const openInfo  = (key) => setInfoModal({ open: true, key });
   const closeInfo = () => setInfoModal({ open: false, key: null });
 
@@ -548,11 +571,6 @@ const DirecteurDashboard = () => {
       <Grid container spacing={3} sx={{ mb: 4 }}>
         {[
           {
-            icon: '👥',  label: 'Effectif total',
-            value: statsLoading ? '…' : (stats.total_etudiants?.toString() || '0'),
-            color: C.blue,   bg: `linear-gradient(135deg, ${C.blue}08,   #EFF6FF)`,
-          },
-          {
             icon: '👨‍🏫', label: 'Enseignants',
             value: statsLoading ? '…' : (stats.total_enseignants?.toString() || '0'),
             color: C.green,  bg: `linear-gradient(135deg, ${C.green}08,  #E6FBF5)`,
@@ -573,7 +591,7 @@ const DirecteurDashboard = () => {
             color: C.purple, bg: `linear-gradient(135deg, ${C.purple}08, #F5F0FF)`,
           },
         ].map((s, i) => (
-          <Grid item xs={12} sm={6} md={4} key={i}>
+          <Grid item xs={12} sm={6} md={3} key={i}>
             <Card sx={{ borderRadius: 3, border: '1.5px solid #EAF4FF', background: s.bg, animation: `${fadeUp} 0.4s ease-out ${i * 0.07}s both` }}>
               <CardContent sx={{ p: 2.5 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1 }}>
@@ -818,13 +836,34 @@ const DirecteurDashboard = () => {
           {/* M3 Performance Future */}
           <Box sx={{ px: 3, pb: 3 }}>
             <Box sx={{ pt: 2.5, borderTop: `1px dashed ${C.blue}25` }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1.5 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1.5, flexWrap: 'wrap' }}>
                 <Box sx={{ width: 32, height: 32, borderRadius: '10px', background: 'linear-gradient(135deg, #7B2CBF, #4D9FFF)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem', flexShrink: 0 }}>🎯</Box>
-                <Box>
+                <Box sx={{ flex: 1 }}>
                   <Typography sx={{ fontWeight: 800, color: C.navy, fontSize: '0.85rem' }}>Performance Future — M3</Typography>
-                  <Typography sx={{ fontSize: '0.7rem', color: '#8A9BB0' }}>Moyenne finale prédite · données de l&apos;établissement · 2025-2026</Typography>
+                  <Typography sx={{ fontSize: '0.7rem', color: '#8A9BB0' }}>
+                    {mlPerfProjMode === 'annee' ? 'Moyenne finale prédite · 2025-2026' : 'Projection moyenne finale · 2026 → 2030'}
+                  </Typography>
                 </Box>
-                <Chip label="M3 · IA" size="small" sx={{ ml: 'auto', background: 'linear-gradient(135deg, #7B2CBF, #4D9FFF)', color: '#fff', fontWeight: 800, fontSize: '0.62rem', borderRadius: '8px', border: 'none' }} />
+                <ToggleButtonGroup
+                  value={mlPerfProjMode}
+                  exclusive
+                  onChange={(_, v) => {
+                    if (v) {
+                      setMlPerfProjMode(v);
+                      if (v === 'projection' && !mlPerfProjection.length) projeterPerformance();
+                    }
+                  }}
+                  size="small"
+                  sx={{ '& .MuiToggleButton-root': { borderRadius: '8px !important', textTransform: 'none', fontWeight: 600, fontSize: '0.7rem', px: 1.2, py: 0.4, border: `1.5px solid ${C.purple}30` } }}
+                >
+                  <ToggleButton value="annee" sx={{ '&.Mui-selected': { background: `${C.purple}18`, color: C.purple } }}>
+                    2026
+                  </ToggleButton>
+                  <ToggleButton value="projection" sx={{ '&.Mui-selected': { background: `${C.purple}18`, color: C.purple } }}>
+                    <Timeline sx={{ fontSize: 13, mr: 0.5 }} /> → 2030
+                  </ToggleButton>
+                </ToggleButtonGroup>
+                <Chip label="M3 · IA" size="small" sx={{ background: 'linear-gradient(135deg, #7B2CBF, #4D9FFF)', color: '#fff', fontWeight: 800, fontSize: '0.62rem', borderRadius: '8px', border: 'none' }} />
               </Box>
 
               {mlPerfLoad ? (
@@ -833,43 +872,96 @@ const DirecteurDashboard = () => {
                   <Typography sx={{ color: '#8A9BB0', fontSize: '0.8rem' }}>Calcul en cours...</Typography>
                 </Box>
               ) : mlPerfPred ? (
-                <Grid container spacing={1.5}>
-                  <Grid item xs={12} sm={5}>
-                    <Box sx={{ p: 2, borderRadius: '14px', background: `${mlPerfPred.couleur}0e`, border: `1.5px solid ${mlPerfPred.couleur}28`, textAlign: 'center' }}>
-                      <Typography sx={{ fontSize: '0.62rem', fontWeight: 700, color: '#8A9BB0', textTransform: 'uppercase', letterSpacing: '0.08em', mb: 0.8 }}>
-                        Moyenne prédite
-                      </Typography>
-                      <Typography sx={{ fontWeight: 900, fontSize: '2.2rem', color: mlPerfPred.couleur, lineHeight: 1, letterSpacing: '-1.5px' }}>
-                        {mlPerfPred.moyenne_finale_predite}
-                      </Typography>
-                      <Typography sx={{ fontSize: '0.78rem', color: '#8A9BB0', fontWeight: 600 }}>/20</Typography>
-                      <Chip label={mlPerfPred.mention} size="small" sx={{ mt: 0.8, background: `${mlPerfPred.couleur}18`, color: mlPerfPred.couleur, border: `1px solid ${mlPerfPred.couleur}35`, fontWeight: 700, fontSize: '0.62rem' }} />
-                    </Box>
+                mlPerfProjMode === 'annee' ? (
+                  <Grid container spacing={1.5}>
+                    <Grid item xs={12} sm={5}>
+                      <Box sx={{ p: 2, borderRadius: '14px', background: `${mlPerfPred.couleur}0e`, border: `1.5px solid ${mlPerfPred.couleur}28`, textAlign: 'center' }}>
+                        <Typography sx={{ fontSize: '0.62rem', fontWeight: 700, color: '#8A9BB0', textTransform: 'uppercase', letterSpacing: '0.08em', mb: 0.8 }}>
+                          Moyenne prédite
+                        </Typography>
+                        <Typography sx={{ fontWeight: 900, fontSize: '2.2rem', color: mlPerfPred.couleur, lineHeight: 1, letterSpacing: '-1.5px' }}>
+                          {mlPerfPred.moyenne_finale_predite}
+                        </Typography>
+                        <Typography sx={{ fontSize: '0.78rem', color: '#8A9BB0', fontWeight: 600 }}>/20</Typography>
+                        <Chip label={mlPerfPred.mention} size="small" sx={{ mt: 0.8, background: `${mlPerfPred.couleur}18`, color: mlPerfPred.couleur, border: `1px solid ${mlPerfPred.couleur}35`, fontWeight: 700, fontSize: '0.62rem' }} />
+                      </Box>
+                    </Grid>
+                    <Grid item xs={12} sm={7}>
+                      <Box sx={{ p: 2, borderRadius: '14px', background: '#FAFBFF', border: '1px solid #E8EEF8', height: '100%' }}>
+                        <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, color: C.navy, mb: 1 }}>Grille de mentions</Typography>
+                        {[
+                          { label: 'Très bien',   seuil: '≥ 16', color: '#22c55e' },
+                          { label: 'Bien',        seuil: '≥ 14', color: '#06D6A0' },
+                          { label: 'Assez bien',  seuil: '≥ 12', color: '#4D9FFF' },
+                          { label: 'Passable',    seuil: '≥ 10', color: '#F59E0B' },
+                          { label: 'Insuffisant', seuil: '< 10', color: '#EF4444' },
+                        ].map(m => (
+                          <Box key={m.label} sx={{ display: 'flex', alignItems: 'center', gap: 0.8, mb: 0.6 }}>
+                            <Box sx={{ width: 8, height: 8, borderRadius: '50%', background: m.color, flexShrink: 0, opacity: mlPerfPred.mention === m.label ? 1 : 0.22 }} />
+                            <Typography sx={{ fontSize: '0.68rem', flex: 1, color: mlPerfPred.mention === m.label ? m.color : '#8A9BB0', fontWeight: mlPerfPred.mention === m.label ? 800 : 500 }}>
+                              {m.label}
+                            </Typography>
+                            <Typography sx={{ fontSize: '0.62rem', color: '#8A9BB0' }}>{m.seuil}</Typography>
+                            {mlPerfPred.mention === m.label && (
+                              <Chip label="✓" size="small" sx={{ height: 16, minWidth: 24, fontSize: '0.58rem', fontWeight: 800, background: `${m.color}18`, color: m.color, '& .MuiChip-label': { px: 0.6 } }} />
+                            )}
+                          </Box>
+                        ))}
+                      </Box>
+                    </Grid>
                   </Grid>
-                  <Grid item xs={12} sm={7}>
-                    <Box sx={{ p: 2, borderRadius: '14px', background: '#FAFBFF', border: '1px solid #E8EEF8', height: '100%' }}>
-                      <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, color: C.navy, mb: 1 }}>Grille de mentions</Typography>
-                      {[
-                        { label: 'Très bien',   seuil: '≥ 16', color: '#22c55e' },
-                        { label: 'Bien',        seuil: '≥ 14', color: '#06D6A0' },
-                        { label: 'Assez bien',  seuil: '≥ 12', color: '#4D9FFF' },
-                        { label: 'Passable',    seuil: '≥ 10', color: '#F59E0B' },
-                        { label: 'Insuffisant', seuil: '< 10', color: '#EF4444' },
-                      ].map(m => (
-                        <Box key={m.label} sx={{ display: 'flex', alignItems: 'center', gap: 0.8, mb: 0.6 }}>
-                          <Box sx={{ width: 8, height: 8, borderRadius: '50%', background: m.color, flexShrink: 0, opacity: mlPerfPred.mention === m.label ? 1 : 0.22 }} />
-                          <Typography sx={{ fontSize: '0.68rem', flex: 1, color: mlPerfPred.mention === m.label ? m.color : '#8A9BB0', fontWeight: mlPerfPred.mention === m.label ? 800 : 500 }}>
-                            {m.label}
-                          </Typography>
-                          <Typography sx={{ fontSize: '0.62rem', color: '#8A9BB0' }}>{m.seuil}</Typography>
-                          {mlPerfPred.mention === m.label && (
-                            <Chip label="✓" size="small" sx={{ height: 16, minWidth: 24, fontSize: '0.58rem', fontWeight: 800, background: `${m.color}18`, color: m.color, '& .MuiChip-label': { px: 0.6 } }} />
-                          )}
-                        </Box>
-                      ))}
+                ) : (
+                  /* ── Mode projection 2026→2030 ── */
+                  mlPerfProjLoading ? (
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 180, gap: 1.5 }}>
+                      <CircularProgress size={22} sx={{ color: C.purple }} />
+                      <Typography sx={{ fontSize: '0.8rem', color: '#8A9BB0' }}>Calcul de la projection...</Typography>
                     </Box>
-                  </Grid>
-                </Grid>
+                  ) : mlPerfProjection.length > 0 ? (
+                    <Box>
+                      <ResponsiveContainer width="100%" height={180}>
+                        <BarChart data={mlPerfProjection} barSize={32}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
+                          <XAxis dataKey="annee" tick={{ fill: '#8A9BB0', fontSize: 10 }} axisLine={false} tickLine={false} />
+                          <YAxis domain={[0, 20]} tick={{ fill: '#8A9BB0', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={v => `${v}/20`} />
+                          <RechartsTooltip
+                            contentStyle={{ background: '#fff', border: `1.5px solid ${C.blueL}`, borderRadius: 12, color: C.navy, fontSize: 13, boxShadow: `0 4px 20px ${C.purple}18` }}
+                            formatter={(v, _, props) => [`${typeof v === 'number' ? v.toFixed(2) : v}/20 — ${props.payload.mention}`, 'Moyenne prédite']}
+                          />
+                          <Bar dataKey="moyenne" radius={[6, 6, 0, 0]}>
+                            {mlPerfProjection.map((entry, idx) => (
+                              <Cell key={idx} fill={entry.couleur || C.purple} />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                      <Box sx={{ display: 'flex', gap: 2, mt: 1, flexWrap: 'wrap' }}>
+                        {mlPerfProjection.map((entry, idx) => (
+                          <Box key={idx} sx={{ display: 'flex', alignItems: 'center', gap: 0.6 }}>
+                            <Box sx={{ width: 8, height: 8, borderRadius: '2px', background: entry.couleur || C.purple }} />
+                            <Typography sx={{ fontSize: '0.68rem', color: '#8A9BB0', fontWeight: 600 }}>
+                              {entry.annee} : {entry.moyenne}/20 · {entry.mention}
+                            </Typography>
+                          </Box>
+                        ))}
+                      </Box>
+                      {(() => {
+                        const first = mlPerfProjection[0]?.moyenne;
+                        const last  = mlPerfProjection[mlPerfProjection.length - 1]?.moyenne;
+                        const diff  = last && first ? Math.round((last - first) * 100) / 100 : null;
+                        if (diff === null) return null;
+                        const isHausse = diff >= 0;
+                        return (
+                          <Box sx={{ mt: 1.5, px: 1.5, py: 0.8, borderRadius: '8px', display: 'inline-flex', background: isHausse ? '#f0fdf4' : '#fef2f2', border: `1px solid ${isHausse ? '#86efac' : '#fca5a5'}` }}>
+                            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, color: isHausse ? '#15803d' : '#dc2626' }}>
+                              {isHausse ? '📈 +' : '📉 '}{Math.abs(diff)} pts tendance 2026→2030
+                            </Typography>
+                          </Box>
+                        );
+                      })()}
+                    </Box>
+                  ) : null
+                )
               ) : (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1, px: 1.5, borderRadius: '10px', background: '#F8FAFF', border: '1px dashed #C8D8E8' }}>
                   <Typography sx={{ fontSize: '1rem' }}>⚡</Typography>

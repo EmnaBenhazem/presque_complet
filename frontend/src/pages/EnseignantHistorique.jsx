@@ -5,21 +5,22 @@ import {
   TextField, MenuItem, CircularProgress, Avatar,
   Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, Collapse, IconButton, Tooltip,
-  LinearProgress, Grid, ToggleButton, ToggleButtonGroup,
+  LinearProgress, Grid,
 } from '@mui/material';
 import {
   ExpandMore, ExpandLess, ArrowBack,
-  TrendingUp, TrendingDown, TrendingFlat, Download, Refresh,
+  TrendingUp, TrendingDown, TrendingFlat, Refresh,
+  FileDownload, PictureAsPdf,
 } from '@mui/icons-material';
 import api from '../services/api';
 
 const C = {
-  primary:   '#1E3A8A',
-  secondary: '#3B82F6',
-  success:   '#10B981',
-  warning:   '#F59E0B',
+  primary:   '#1A3A6B',
+  secondary: '#4D9FFF',
+  success:   '#06D6A0',
+  warning:   '#FF6B35',
   danger:    '#EF4444',
-  purple:    '#8B5CF6',
+  purple:    '#7B2CBF',
 };
 
 const NIVEAU_COLORS = {
@@ -27,6 +28,9 @@ const NIVEAU_COLORS = {
   L2: { bg: '#F0FDF4', border: '#BBF7D0', text: '#15803D' },
   L3: { bg: '#FDF4FF', border: '#E9D5FF', text: '#7E22CE' },
 };
+
+// Correspondance niveau → semestres
+const NIVEAU_TO_SEMESTRES = { L1: [1, 2], L2: [3, 4], L3: [5, 6] };
 
 const SEM_LABELS = { 1:'S1',2:'S2',3:'S3',4:'S4',5:'S5',6:'S6' };
 
@@ -120,32 +124,61 @@ function SemCard({ sem }) {
   );
 }
 
-// KPI card
-function StatCard({ icon, value, label, color }) {
+// KPI card — style admin (barre colorée en haut)
+function StatCard({ icon, value, label, color, sub }) {
   return (
     <Card sx={{
-      borderRadius: 3, p: 2.5, textAlign: 'center',
-      border: `1.5px solid ${color}25`,
-      boxShadow: `0 2px 12px ${color}12`,
-      background: '#fff',
+      borderRadius: '20px', background: '#fff',
+      border: '1.5px solid #EAF4FF',
+      boxShadow: '0 2px 16px rgba(77,159,255,0.06)',
+      position: 'relative', overflow: 'hidden',
+      transition: 'all 0.25s ease',
+      '&::before': {
+        content: '""', position: 'absolute',
+        top: 0, left: 0, right: 0, height: '5px',
+        background: color, borderRadius: '20px 20px 0 0',
+      },
+      '&:hover': { transform: 'translateY(-4px)', boxShadow: `0 8px 28px ${color}20` },
     }}>
-      <Typography sx={{ fontSize: '1.6rem', lineHeight: 1.2, mb: 0.5 }}>{icon}</Typography>
-      <Typography sx={{ fontWeight: 800, fontSize: '1.5rem', color, lineHeight: 1.1 }}>{value}</Typography>
-      <Typography sx={{ fontSize: '0.72rem', color: '#6B7280', fontWeight: 600, mt: 0.3 }}>{label}</Typography>
+      <CardContent sx={{ p: 2.5, pt: 3 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1.5 }}>
+          <Typography sx={{ color: '#8A9BB0', fontSize: '0.72rem', fontWeight: 700,
+            textTransform: 'uppercase', letterSpacing: '1.2px', maxWidth: '65%', lineHeight: 1.4 }}>
+            {label}
+          </Typography>
+          <Box sx={{ width: 44, height: 44, borderRadius: '12px', background: `${color}12`,
+            border: `1.5px solid ${color}25`, display: 'flex', alignItems: 'center',
+            justifyContent: 'center', fontSize: '1.3rem', flexShrink: 0 }}>
+            {icon}
+          </Box>
+        </Box>
+        <Typography sx={{ fontWeight: 900, fontSize: '2rem', color: '#1A3A6B', letterSpacing: '-1px', lineHeight: 1 }}>
+          {value}
+        </Typography>
+        {sub && (
+          <Typography sx={{ fontSize: '0.72rem', color: '#9CA3AF', mt: 0.5, fontWeight: 500 }}>
+            {sub}
+          </Typography>
+        )}
+      </CardContent>
     </Card>
   );
 }
 
 export default function EnseignantHistorique() {
   const navigate = useNavigate();
-  const [specialites, setSpecialites]   = useState([]);
-  const [selectedSpec, setSelectedSpec] = useState('');
-  const [students, setStudents]         = useState([]);
-  const [loading, setLoading]           = useState(false);
-  const [expandedStu, setExpandedStu]   = useState(null);
-  const [searchTerm, setSearchTerm]     = useState('');
-  const [filterNiveau, setFilterNiveau] = useState('');
-  const [sortBy, setSortBy]             = useState('moy');
+  const [specialites, setSpecialites]       = useState([]);
+  const [selectedSpec, setSelectedSpec]     = useState('');
+  const [students, setStudents]             = useState([]);
+  const [loading, setLoading]               = useState(false);
+  const [expandedStu, setExpandedStu]       = useState(null);
+  const [searchTerm, setSearchTerm]         = useState('');
+  const [filterNiveau, setFilterNiveau]     = useState('');
+  const [filterAnnee, setFilterAnnee]       = useState('');
+  const [filterSemestre, setFilterSemestre] = useState('');
+  const [filterStatut, setFilterStatut]     = useState('');
+  const [filterGroupe, setFilterGroupe]     = useState('');
+  const [sortBy, setSortBy]                 = useState('moy');
 
   useEffect(() => {
     api.get('/enseignant/dashboard/filters')
@@ -171,7 +204,7 @@ export default function EnseignantHistorique() {
         if (!map[key]) {
           map[key] = {
             id: key, nom: row.nom, prenom: row.prenom,
-            specialite: row.nom_specialite, semestres: [],
+            specialite: row.nom_specialite, groupe: row.groupe || '—', semestres: [],
           };
         }
         map[key].semestres.push(row);
@@ -207,15 +240,49 @@ export default function EnseignantHistorique() {
 
   useEffect(() => { loadHistorique(selectedSpec); }, [selectedSpec, loadHistorique]);
 
-  const handleExport = async () => {
-    try {
-      const r = await api.get(`/ml/dataset?id_specialite=${selectedSpec}`);
-      const blob = new Blob([JSON.stringify(r.data, null, 2)], { type: 'application/json' });
-      const url  = URL.createObjectURL(blob);
-      const a    = document.createElement('a'); a.href = url;
-      a.download = `dataset_ml_spec${selectedSpec}.json`; a.click();
-      URL.revokeObjectURL(url);
-    } catch (e) { console.error(e); }
+  const handleExportCSV = () => {
+    const specName = specialites.find(s => String(s.id_specialite) === String(selectedSpec))?.nom_specialite || `spec${selectedSpec}`;
+    const header = ['Nom', 'Prénom', 'Groupe', 'Niveau', 'Année académique', 'Semestre', 'Moyenne', 'Absences', 'Matières validées', 'Crédits', 'Statut'];
+    const rows = filtered.flatMap(stu =>
+      stu.semestres.map(sem => [
+        stu.nom, stu.prenom, stu.groupe || '—',
+        sem.niveau, sem.annee_academique, `S${sem.semestre}`,
+        sem.moyenne ?? '', sem.nb_absences,
+        `${sem.nb_matieres_validees}/${sem.nb_matieres_total}`,
+        sem.credits_valides, sem.statut,
+      ])
+    );
+    const csv = [header, ...rows].map(r => r.map(v => `"${v}"`).join(',')).join('\n');
+    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url;
+    a.download = `historique_${specName.replace(/\s+/g, '_')}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportPDF = () => {
+    const specName = specialites.find(s => String(s.id_specialite) === String(selectedSpec))?.nom_specialite || '';
+    const rows = filtered.flatMap(stu =>
+      stu.semestres.map(sem => `<tr>
+        <td>${stu.nom} ${stu.prenom}</td><td>${sem.niveau}</td><td>${sem.annee_academique}</td>
+        <td>S${sem.semestre}</td><td>${sem.moyenne ?? '—'}</td><td>${sem.nb_absences}</td>
+        <td>${sem.nb_matieres_validees}/${sem.nb_matieres_total}</td><td>${sem.credits_valides}</td><td>${sem.statut}</td>
+      </tr>`)
+    ).join('');
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Historique — ${specName}</title>
+      <style>body{font-family:Arial,sans-serif;font-size:12px;margin:20px;}h2{color:#1A3A6B;}
+      table{width:100%;border-collapse:collapse;}th{background:#EAF4FF;color:#1A3A6B;font-weight:700;padding:6px 8px;border:1px solid #BFDBFE;font-size:11px;}
+      td{padding:5px 8px;border:1px solid #E5E7EB;font-size:11px;}tr:nth-child(even)td{background:#F9FAFB;}</style></head>
+      <body><h2>Historique académique — ${specName}</h2>
+      <p style="color:#6B7280;font-size:11px;">Exporté le ${new Date().toLocaleDateString('fr-FR')} · ${filtered.length} étudiants</p>
+      <table><thead><tr><th>Étudiant</th><th>Niveau</th><th>Année</th><th>Semestre</th><th>Moyenne</th><th>Absences</th><th>Mat. validées</th><th>Crédits</th><th>Statut</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+      <script>window.onload=()=>{window.print();}<\/script></body></html>`;
+    const win = window.open('', '_blank');
+    win.document.write(html);
+    win.document.close();
   };
 
   // Computed stats from full loaded data (not filtered by name/niveau)
@@ -241,12 +308,31 @@ export default function EnseignantHistorique() {
     };
   }, [students]);
 
+  // Années disponibles dans les données
+  const anneesDispos = useMemo(() =>
+    [...new Set(students.flatMap(s => s.semestres.map(sem => sem.annee_academique)))].sort().reverse()
+  , [students]);
+
+  // Groupes disponibles
+  const groupesDispos = useMemo(() =>
+    [...new Set(students.map(s => s.groupe).filter(g => g && g !== '—'))].sort()
+  , [students]);
+
+  // Semestres disponibles selon le niveau sélectionné
+  const semestresDispos = filterNiveau
+    ? (NIVEAU_TO_SEMESTRES[filterNiveau] || [])
+    : [1, 2, 3, 4, 5, 6];
+
   // Filtered + sorted student list
   const filtered = useMemo(() => {
     let list = students.filter(s => {
-      const matchSearch = `${s.nom} ${s.prenom}`.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchNiveau = !filterNiveau || s.semestres.some(sem => sem.niveau === filterNiveau);
-      return matchSearch && matchNiveau;
+      const matchSearch   = !searchTerm    || `${s.nom} ${s.prenom}`.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchNiveau   = !filterNiveau   || s.semestres.some(sem => sem.niveau === filterNiveau);
+      const matchAnnee    = !filterAnnee    || s.semestres.some(sem => sem.annee_academique === filterAnnee);
+      const matchSemestre = !filterSemestre || s.semestres.some(sem => String(sem.semestre) === filterSemestre);
+      const matchStatut   = !filterStatut   || s.semestres.some(sem => sem.statut === filterStatut);
+      const matchGroupe   = !filterGroupe   || s.groupe === filterGroupe;
+      return matchSearch && matchNiveau && matchAnnee && matchSemestre && matchStatut && matchGroupe;
     });
     switch (sortBy) {
       case 'trend': return [...list].sort((a, b) => (b.trend ?? -99) - (a.trend ?? -99));
@@ -254,12 +340,12 @@ export default function EnseignantHistorique() {
       case 'name':  return [...list].sort((a, b) => a.nom.localeCompare(b.nom));
       default:      return [...list].sort((a, b) => (b.moyenneGlobale || 0) - (a.moyenneGlobale || 0));
     }
-  }, [students, searchTerm, sortBy, filterNiveau]);
+  }, [students, searchTerm, sortBy, filterNiveau, filterAnnee, filterSemestre, filterStatut, filterGroupe]);
 
   return (
     <Box sx={{ pb: 4 }}>
       {/* Header */}
-      <Box sx={{ mb: 3, p: 3, borderRadius: 3, background: '#fff', border: '1px solid #E5E7EB',
+      <Box sx={{ mb: 3, p: 3, borderRadius: 3, background: 'linear-gradient(135deg, #EAF4FF 0%, #F8FBFF 100%)', border: '1px solid #E5E7EB', boxShadow: '0 2px 16px rgba(77,159,255,0.08)',
         display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           <Box sx={{ width: 52, height: 52, borderRadius: 2, background: `${C.purple}15`,
@@ -277,18 +363,40 @@ export default function EnseignantHistorique() {
         </Box>
         <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
           <Tooltip title="Rafraîchir les données">
-            <IconButton onClick={() => loadHistorique(selectedSpec)} disabled={loading}
-              sx={{ borderRadius: '14px', background: '#F0F4FF', border: '2px solid #3B82F640', color: C.secondary }}>
-              <Refresh sx={{ fontSize: 20 }} />
-            </IconButton>
+            <span>
+              <IconButton onClick={() => loadHistorique(selectedSpec)} disabled={loading}
+                sx={{ borderRadius: '14px', background: '#F0F4FF', border: '2px solid #3B82F640', color: C.secondary }}>
+                <Refresh sx={{ fontSize: 20 }} />
+              </IconButton>
+            </span>
           </Tooltip>
-          <Tooltip title="Exporter le dataset ML (JSON)">
-            <Button variant="outlined" startIcon={<Download />} onClick={handleExport}
-              disabled={!selectedSpec}
-              sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 700, borderColor: C.purple, color: C.purple,
-                '&:hover': { background: `${C.purple}10` } }}>
-              Dataset ML
-            </Button>
+          <Tooltip title="Exporter en CSV">
+            <span>
+              <IconButton onClick={handleExportCSV} disabled={!selectedSpec || filtered.length === 0}
+                sx={{
+                  borderRadius: '14px', background: `${C.success}15`,
+                  border: `2px solid ${C.success}40`, color: C.success,
+                  '&:hover': { background: `${C.success}25`, transform: 'translateY(-2px)' },
+                  '&:disabled': { background: '#F3F4F6', border: '2px solid #E5E7EB', color: '#D1D5DB' },
+                  transition: 'all 0.2s',
+                }}>
+                <FileDownload sx={{ fontSize: 20 }} />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title="Exporter en PDF">
+            <span>
+              <IconButton onClick={handleExportPDF} disabled={!selectedSpec || filtered.length === 0}
+                sx={{
+                  borderRadius: '14px', background: `${C.danger}15`,
+                  border: `2px solid ${C.danger}40`, color: C.danger,
+                  '&:hover': { background: `${C.danger}25`, transform: 'translateY(-2px)' },
+                  '&:disabled': { background: '#F3F4F6', border: '2px solid #E5E7EB', color: '#D1D5DB' },
+                  transition: 'all 0.2s',
+                }}>
+                <PictureAsPdf sx={{ fontSize: 20 }} />
+              </IconButton>
+            </span>
           </Tooltip>
           <Tooltip title="Retour au tableau de bord">
             <IconButton onClick={() => navigate('/dashboard/enseignant')}
@@ -299,76 +407,132 @@ export default function EnseignantHistorique() {
         </Box>
       </Box>
 
-      {/* KPI stats */}
+      {/* KPI archive */}
       {stats && !loading && (
         <Grid container spacing={2} sx={{ mb: 3 }}>
           <Grid item xs={6} sm={3}>
-            <StatCard icon="👥" value={stats.total} label="Étudiants" color={C.secondary} />
+            <StatCard
+              icon="🗂️"
+              value={stats.total_semestres}
+              label="Semestres archivés"
+              color={C.secondary}
+              sub={`${stats.total} étudiant(s) · ${anneesDispos.length} année(s)`}
+            />
           </Grid>
           <Grid item xs={6} sm={3}>
-            <StatCard icon="📊" value={`${stats.moyenne}/20`} label="Moyenne globale" color={C.primary} />
+            <StatCard
+              icon="📊"
+              value={`${stats.moyenne}/20`}
+              label="Moyenne générale L1→L3"
+              color={C.primary}
+              sub="Moyenne sur tous les semestres"
+            />
           </Grid>
           <Grid item xs={6} sm={3}>
-            <StatCard icon="✅" value={`${stats.taux_reussite}%`} label="Taux de réussite" color={C.success} />
+            <StatCard
+              icon="✅"
+              value={`${stats.taux_reussite}%`}
+              label="Taux de réussite global"
+              color={C.success}
+              sub={`${stats.total - stats.nb_risque} admis / ${stats.total}`}
+            />
           </Grid>
           <Grid item xs={6} sm={3}>
-            <StatCard icon="⚠️" value={stats.nb_risque} label="Étudiants à risque" color={C.danger} />
+            <StatCard
+              icon="📉"
+              value={stats.nb_critique}
+              label="Dossiers critiques"
+              color={C.danger}
+              sub="Moyenne < 7/20 sur au moins un semestre"
+            />
           </Grid>
         </Grid>
       )}
 
-      {/* Filters row */}
-      <Box sx={{ display: 'flex', gap: 2, mb: 3, flexWrap: 'wrap', alignItems: 'center' }}>
-        {/* Specialty */}
-        <TextField select label="Spécialité" sx={{ minWidth: 260 }}
-          value={selectedSpec}
-          onChange={e => { setSelectedSpec(e.target.value); setExpandedStu(null); setFilterNiveau(''); }}>
-          {specialites.map(m => (
-            <MenuItem key={m.id_specialite} value={m.id_specialite}>{m.nom_specialite}</MenuItem>
-          ))}
-        </TextField>
-
-        {/* Search */}
-        <TextField label="Rechercher un étudiant" sx={{ minWidth: 220 }}
-          value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
-          placeholder="Nom ou prénom..." />
-
-        {/* Niveau toggle */}
-        <ToggleButtonGroup
-          value={filterNiveau} exclusive size="small"
-          onChange={(_, v) => { setFilterNiveau(v ?? ''); setExpandedStu(null); }}
-          sx={{ height: 40 }}>
-          {[{ v: '', label: 'Tous' }, { v: 'L1', label: 'L1' }, { v: 'L2', label: 'L2' }, { v: 'L3', label: 'L3' }].map(opt => (
-            <ToggleButton key={opt.v} value={opt.v}
-              sx={{ fontWeight: 700, px: 1.5, textTransform: 'none', fontSize: '0.8rem',
-                '&.Mui-selected': {
-                  background: `${C.purple}18`, color: C.purple,
-                  borderColor: `${C.purple}60`,
-                } }}>
-              {opt.label}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-
-        {/* Sort */}
-        <TextField select label="Trier par" value={sortBy} onChange={e => setSortBy(e.target.value)}
-          sx={{ minWidth: 150 }} size="small">
-          <MenuItem value="moy">Moyenne ↓</MenuItem>
-          <MenuItem value="trend">Tendance ↓</MenuItem>
-          <MenuItem value="abs">Absences ↓</MenuItem>
-          <MenuItem value="name">Nom A→Z</MenuItem>
-        </TextField>
-
-        {loading && <CircularProgress size={24} sx={{ color: C.purple }} />}
-
+      {/* Filters */}
+      <Box sx={{ mb: 3, p: 2.5, borderRadius: '14px', background: '#F8FAFF', border: '1.5px solid #E0E7FF' }}>
+        <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
+          <TextField select size="small" label="Spécialité" sx={{ minWidth: 240 }}
+            value={selectedSpec}
+            onChange={e => { setSelectedSpec(e.target.value); setExpandedStu(null); setFilterNiveau(''); setFilterAnnee(''); setFilterSemestre(''); setFilterStatut(''); setFilterGroupe(''); setExpandedStu(null); }}>
+            {specialites.map(m => (
+              <MenuItem key={m.id_specialite} value={m.id_specialite}>{m.nom_specialite}</MenuItem>
+            ))}
+          </TextField>
+          <TextField select size="small" label="Niveau" sx={{ minWidth: 110 }}
+            value={filterNiveau}
+            onChange={e => {
+              const niv = e.target.value;
+              setFilterNiveau(niv);
+              setExpandedStu(null);
+              // Reset semestre si hors du nouveau niveau
+              if (niv && filterSemestre) {
+                const sems = NIVEAU_TO_SEMESTRES[niv] || [];
+                if (!sems.includes(parseInt(filterSemestre))) setFilterSemestre('');
+              }
+            }}>
+            <MenuItem value="">Tous</MenuItem>
+            {['L1', 'L2', 'L3'].map(n => <MenuItem key={n} value={n}>{n}</MenuItem>)}
+          </TextField>
+          <TextField select size="small" label="Année" sx={{ minWidth: 140 }}
+            value={filterAnnee} onChange={e => { setFilterAnnee(e.target.value); setExpandedStu(null); }}>
+            <MenuItem value="">Toutes</MenuItem>
+            {anneesDispos.map(a => <MenuItem key={a} value={a}>{a}</MenuItem>)}
+          </TextField>
+          <TextField select size="small" label="Semestre"
+            sx={{ minWidth: 130 }}
+            value={filterSemestre}
+            disabled={semestresDispos.length === 0}
+            onChange={e => { setFilterSemestre(e.target.value); setExpandedStu(null); }}>
+            <MenuItem value="">
+              {filterNiveau ? 'Les 2 semestres' : 'Tous'}
+            </MenuItem>
+            {semestresDispos.map((s, i) => (
+              <MenuItem key={s} value={String(s)}>
+                {filterNiveau
+                  ? `Semestre ${i + 1} (S${s})`
+                  : `S${s}`}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField select size="small" label="Statut" sx={{ minWidth: 130 }}
+            value={filterStatut} onChange={e => { setFilterStatut(e.target.value); setExpandedStu(null); }}>
+            <MenuItem value="">Tous</MenuItem>
+            <MenuItem value="Admis">Admis</MenuItem>
+            <MenuItem value="Ajourné">Ajourné</MenuItem>
+          </TextField>
+          <TextField select size="small" label="Groupe" sx={{ minWidth: 120 }}
+            value={filterGroupe} onChange={e => { setFilterGroupe(e.target.value); setExpandedStu(null); }}>
+            <MenuItem value="">Tous</MenuItem>
+            {groupesDispos.map(g => <MenuItem key={g} value={g}>{g}</MenuItem>)}
+          </TextField>
+          <TextField size="small" label="Rechercher" sx={{ minWidth: 200 }}
+            value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
+            placeholder="Nom ou prénom..." />
+          <TextField select size="small" label="Trier par" sx={{ minWidth: 150 }}
+            value={sortBy} onChange={e => setSortBy(e.target.value)}>
+            <MenuItem value="moy">Moyenne ↓</MenuItem>
+            <MenuItem value="trend">Tendance ↓</MenuItem>
+            <MenuItem value="abs">Absences ↓</MenuItem>
+            <MenuItem value="name">Nom A→Z</MenuItem>
+          </TextField>
+          {(filterNiveau || filterAnnee || filterSemestre || filterStatut || filterGroupe || searchTerm) && (
+            <Button size="small" variant="text"
+              onClick={() => { setFilterNiveau(''); setFilterAnnee(''); setFilterSemestre(''); setFilterStatut(''); setFilterGroupe(''); setSearchTerm(''); }}
+              sx={{ textTransform: 'none', fontSize: '0.78rem', color: C.danger, fontWeight: 700 }}>
+              Réinitialiser
+            </Button>
+          )}
+          {loading && <CircularProgress size={22} sx={{ color: C.purple, ml: 'auto' }} />}
+        </Box>
         {!loading && students.length > 0 && (
-          <Box sx={{ display: 'flex', gap: 1, ml: 'auto', flexWrap: 'wrap' }}>
-            <Chip label={`${filtered.length} / ${students.length} étudiants`}
+          <Box sx={{ display: 'flex', gap: 1, mt: 1.5, flexWrap: 'wrap' }}>
+            <Chip label={`${filtered.length} / ${students.length} étudiants`} size="small"
               sx={{ fontWeight: 700, background: '#EFF6FF', color: C.primary }} />
-            <Chip label={`${stats?.total_semestres ?? 0} semestres`}
+            <Chip label={`${stats?.total_semestres ?? 0} semestres`} size="small"
               sx={{ fontWeight: 700, background: `${C.purple}15`, color: C.purple }} />
             {stats?.nb_critique > 0 && (
-              <Chip label={`${stats.nb_critique} critiques`}
+              <Chip label={`${stats.nb_critique} critiques`} size="small"
                 sx={{ fontWeight: 700, background: '#FEE2E2', color: '#991B1B' }} />
             )}
           </Box>
@@ -396,10 +560,17 @@ export default function EnseignantHistorique() {
                 <Typography sx={{ fontWeight: 800, color: C.primary, fontSize: '0.95rem' }}>
                   {stu.nom} {stu.prenom}
                 </Typography>
-                <Typography sx={{ fontSize: '0.72rem', color: '#9CA3AF' }}>
-                  {stu.semestres.length} semestre{stu.semestres.length > 1 ? 's' : ''}
-                  {filterNiveau && displayedSemestres.length !== stu.semestres.length
-                    ? ` · ${displayedSemestres.length} en ${filterNiveau}` : ''}
+                <Typography component="div" sx={{ fontSize: '0.72rem', color: '#9CA3AF', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }}>
+                  {stu.groupe && stu.groupe !== '—' && (
+                    <Chip label={stu.groupe} size="small"
+                      sx={{ height: 16, fontSize: '0.62rem', fontWeight: 700,
+                        background: '#EAF4FF', color: C.primary, border: `1px solid ${C.primary}20` }} />
+                  )}
+                  <span>
+                    {stu.semestres.length} semestre{stu.semestres.length > 1 ? 's' : ''}
+                    {filterNiveau && displayedSemestres.length !== stu.semestres.length
+                      ? ` · ${displayedSemestres.length} en ${filterNiveau}` : ''}
+                  </span>
                 </Typography>
               </Box>
 

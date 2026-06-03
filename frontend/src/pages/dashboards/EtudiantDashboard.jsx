@@ -8,13 +8,32 @@ import {
   Dialog, DialogContent,
 } from '@mui/material';
 import { InfoOutlined, Close, TrendingUp, TrendingDown, MenuBook, EmojiEvents, Person, EventNote } from '@mui/icons-material';
-import mlService from '../../services/mlService';
 import { useNavigate } from 'react-router-dom';
+import AlerteRisqueDialog from '../../components/Etudiant/AlerteRisqueDialog';
 import {
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
   LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip as RechartsTooltip, Legend, ResponsiveContainer,
 } from 'recharts';
+
+// Dérive les moyennes par matière (priorité dashData, fallback notes brutes)
+const deriveMatieres = (dashData, rawNotes) => {
+  if (dashData?.matieres?.length) return dashData.matieres;
+  const map = {};
+  for (const n of rawNotes) {
+    if (!map[n.id_matiere]) {
+      map[n.id_matiere] = { nom: n.nom_matiere, code: n.code_matiere, semestre: n.semestre, sumV: 0, sumC: 0 };
+    }
+    const c = parseFloat(n.coef_examen) || 1;
+    map[n.id_matiere].sumV += parseFloat(n.note) * c;
+    map[n.id_matiere].sumC += c;
+  }
+  return Object.values(map).map(m => ({
+    nom: m.nom, code: m.code, semestre: m.semestre,
+    note: m.sumC > 0 ? Math.round((m.sumV / m.sumC) * 100) / 100 : 0,
+    moyenneClasse: 0,
+  }));
+};
 
 const COLORS = {
   primary: '#1E3A8A',
@@ -123,178 +142,6 @@ const InfoModal = ({ open, onClose, cfg }) => {
   );
 };
 
-// ── ML PANEL ÉTUDIANT (light theme, DirecteurDashboard style) ──────────────
-function EtudiantMLPanel({ prefilledData }) {
-  const [m2Pred, setM2Pred] = useState(null);
-  const [m2Load, setM2Load] = useState(false);
-  const [m3Pred, setM3Pred] = useState(null);
-  const [m3Load, setM3Load] = useState(false);
-
-  const dataKey = JSON.stringify(prefilledData);
-  useEffect(() => {
-    if (!prefilledData) return;
-    setM2Load(true);
-    mlService.predireRisque(prefilledData.m2)
-      .then(r => setM2Pred(r.data))
-      .catch(() => {})
-      .finally(() => setM2Load(false));
-    setM3Load(true);
-    mlService.predirePerformance(prefilledData.m3)
-      .then(r => setM3Pred(r.data))
-      .catch(() => {})
-      .finally(() => setM3Load(false));
-  }, [dataKey]);
-
-  const risqueColor = m2Pred?.a_risque ? '#EF4444' : '#22c55e';
-
-  return (
-    <Box sx={{ mb: 4 }}>
-      <Card sx={{
-        borderRadius: '20px', overflow: 'hidden',
-        border: '1.5px solid #C7D9F5', background: '#fff',
-        boxShadow: '0 4px 20px rgba(77,159,255,0.08)',
-      }}>
-        {/* Header */}
-        <Box sx={{
-          px: 3, py: 2.5, borderBottom: '1px solid #C7D9F5',
-          background: 'linear-gradient(135deg, #EAF4FF 0%, #DBEEFF 100%)',
-          display: 'flex', alignItems: 'center', gap: 2,
-        }}>
-          <Box sx={{
-            width: 52, height: 52, borderRadius: '14px',
-            background: 'linear-gradient(135deg, #1A3A6B, #4D9FFF)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '1.5rem', flexShrink: 0, boxShadow: '0 4px 14px rgba(77,159,255,0.3)',
-          }}>🤖</Box>
-          <Box sx={{ flex: 1 }}>
-            <Typography sx={{ fontWeight: 900, color: '#1A3A6B', fontSize: '1.1rem', letterSpacing: '-0.3px' }}>
-              Prévisions IA · Mon Profil Académique
-            </Typography>
-            <Typography sx={{ fontSize: '0.72rem', color: '#8A9BB0' }}>
-              Modèles M2 · M3 · Calculés à partir de votre historique et résultats actuels
-            </Typography>
-          </Box>
-          <Chip label="IA ACTIVE" size="small" sx={{
-            ml: 'auto', flexShrink: 0,
-            background: 'linear-gradient(135deg, #1A3A6B, #4D9FFF)',
-            color: '#fff', fontWeight: 800, fontSize: '0.7rem',
-            borderRadius: '8px', border: 'none',
-          }} />
-        </Box>
-
-        {/* Body */}
-        <Grid container>
-          {/* M2 — Risque */}
-          <Grid item xs={12} md={6}>
-            <Box sx={{ p: 3, borderRight: { md: '1px solid #EAF4FF' }, borderBottom: { xs: '1px solid #EAF4FF', md: 'none' } }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-                <Box sx={{ width: 28, height: 28, borderRadius: '8px', background: 'linear-gradient(135deg, #FF6B35, #FFB347)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.85rem' }}>⚠️</Box>
-                <Typography sx={{ fontWeight: 800, color: '#1A3A6B', fontSize: '0.85rem' }}>Risque Académique — M2</Typography>
-                <Chip label="M2" size="small" sx={{ ml: 'auto', background: '#FF6B3518', color: '#FF6B35', fontWeight: 700, fontSize: '0.62rem', borderRadius: '6px' }} />
-              </Box>
-              {m2Load ? (
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 2 }}>
-                  <CircularProgress size={20} sx={{ color: '#4D9FFF' }} />
-                  <Typography sx={{ color: '#8A9BB0', fontSize: '0.8rem' }}>Analyse en cours...</Typography>
-                </Box>
-              ) : m2Pred ? (
-                <Box>
-                  <Box sx={{ p: 2.5, borderRadius: '16px', background: `${risqueColor}0e`, border: `1.5px solid ${risqueColor}28`, mb: 2 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 0.8, mb: 1 }}>
-                      <Typography sx={{ fontWeight: 900, fontSize: '3rem', color: risqueColor, lineHeight: 1, letterSpacing: '-2px' }}>
-                        {Math.round((m2Pred.probabilite || 0) * 100)}
-                      </Typography>
-                      <Typography sx={{ color: '#8A9BB0', fontWeight: 600, mb: 0.6, fontSize: '1.1rem' }}>%</Typography>
-                      <Chip label={m2Pred.niveau_alerte || (m2Pred.a_risque ? 'Risque' : 'Stable')} size="small" sx={{ ml: 0.5, mb: 0.5, background: `${risqueColor}18`, color: risqueColor, border: `1px solid ${risqueColor}35`, fontWeight: 700, fontSize: '0.68rem' }} />
-                    </Box>
-                    <LinearProgress variant="determinate" value={(m2Pred.probabilite || 0) * 100}
-                      sx={{ height: 7, borderRadius: 4, mb: 1, backgroundColor: `${risqueColor}15`, '& .MuiLinearProgress-bar': { backgroundColor: risqueColor, borderRadius: 4 } }} />
-                    <Typography sx={{ fontSize: '0.72rem', color: '#8A9BB0' }}>
-                      {m2Pred.a_risque ? '⚠️ Situation nécessitant votre attention' : '✅ Situation académique favorable'}
-                    </Typography>
-                  </Box>
-                  {m2Pred.conseil && (
-                    <Box sx={{ p: 1.5, borderRadius: '10px', background: '#EAF4FF', border: '1px solid #C7D9F5' }}>
-                      <Typography sx={{ fontSize: '0.72rem', color: '#1A3A6B', lineHeight: 1.6 }}>💡 {m2Pred.conseil}</Typography>
-                    </Box>
-                  )}
-                </Box>
-              ) : (
-                <Typography sx={{ color: '#8A9BB0', fontSize: '0.8rem' }}>Service ML non disponible (port 5001)</Typography>
-              )}
-            </Box>
-          </Grid>
-
-          {/* M3 — Performance */}
-          <Grid item xs={12} md={6}>
-            <Box sx={{ p: 3 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-                <Box sx={{ width: 28, height: 28, borderRadius: '8px', background: 'linear-gradient(135deg, #7B2CBF, #4D9FFF)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.85rem' }}>🎯</Box>
-                <Typography sx={{ fontWeight: 800, color: '#1A3A6B', fontSize: '0.85rem' }}>Performance Future — M3</Typography>
-                <Chip label="M3" size="small" sx={{ ml: 'auto', background: '#7B2CBF18', color: '#7B2CBF', fontWeight: 700, fontSize: '0.62rem', borderRadius: '6px' }} />
-              </Box>
-              {m3Load ? (
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 2 }}>
-                  <CircularProgress size={20} sx={{ color: '#7B2CBF' }} />
-                  <Typography sx={{ color: '#8A9BB0', fontSize: '0.8rem' }}>Calcul en cours...</Typography>
-                </Box>
-              ) : m3Pred ? (
-                <Grid container spacing={1.5}>
-                  <Grid item xs={12} sm={5}>
-                    <Box sx={{ p: 2, borderRadius: '14px', background: `${m3Pred.couleur}0e`, border: `1.5px solid ${m3Pred.couleur}28`, textAlign: 'center' }}>
-                      <Typography sx={{ fontSize: '0.62rem', fontWeight: 700, color: '#8A9BB0', textTransform: 'uppercase', letterSpacing: '0.08em', mb: 0.8 }}>Moyenne prédite</Typography>
-                      <Typography sx={{ fontWeight: 900, fontSize: '2.2rem', color: m3Pred.couleur, lineHeight: 1, letterSpacing: '-1.5px' }}>
-                        {m3Pred.moyenne_finale_predite}
-                      </Typography>
-                      <Typography sx={{ fontSize: '0.78rem', color: '#8A9BB0', fontWeight: 600 }}>/20</Typography>
-                      <Chip label={m3Pred.mention} size="small" sx={{ mt: 0.8, background: `${m3Pred.couleur}18`, color: m3Pred.couleur, border: `1px solid ${m3Pred.couleur}35`, fontWeight: 700, fontSize: '0.62rem' }} />
-                    </Box>
-                  </Grid>
-                  <Grid item xs={12} sm={7}>
-                    <Box sx={{ p: 2, borderRadius: '14px', background: '#FAFBFF', border: '1px solid #E8EEF8', height: '100%' }}>
-                      <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, color: '#1A3A6B', mb: 1 }}>Grille de mentions</Typography>
-                      {[
-                        { label: 'Très bien',   seuil: '≥ 16', color: '#22c55e' },
-                        { label: 'Bien',        seuil: '≥ 14', color: '#06D6A0' },
-                        { label: 'Assez bien',  seuil: '≥ 12', color: '#4D9FFF' },
-                        { label: 'Passable',    seuil: '≥ 10', color: '#F59E0B' },
-                        { label: 'Insuffisant', seuil: '< 10', color: '#EF4444' },
-                      ].map(m => (
-                        <Box key={m.label} sx={{ display: 'flex', alignItems: 'center', gap: 0.8, mb: 0.6 }}>
-                          <Box sx={{ width: 8, height: 8, borderRadius: '50%', background: m.color, flexShrink: 0, opacity: m3Pred.mention === m.label ? 1 : 0.22 }} />
-                          <Typography sx={{ fontSize: '0.68rem', flex: 1, color: m3Pred.mention === m.label ? m.color : '#8A9BB0', fontWeight: m3Pred.mention === m.label ? 800 : 500 }}>
-                            {m.label}
-                          </Typography>
-                          <Typography sx={{ fontSize: '0.62rem', color: '#8A9BB0' }}>{m.seuil}</Typography>
-                          {m3Pred.mention === m.label && (
-                            <Chip label="✓" size="small" sx={{ height: 16, minWidth: 24, fontSize: '0.58rem', fontWeight: 800, background: `${m.color}18`, color: m.color, '& .MuiChip-label': { px: 0.6 } }} />
-                          )}
-                        </Box>
-                      ))}
-                    </Box>
-                  </Grid>
-                </Grid>
-              ) : (
-                <Typography sx={{ color: '#8A9BB0', fontSize: '0.8rem' }}>Service ML non disponible (port 5001)</Typography>
-              )}
-            </Box>
-          </Grid>
-        </Grid>
-
-        {/* Footer */}
-        <Box sx={{ px: 3, pb: 2.5 }}>
-          <Box sx={{ p: 2, borderRadius: '12px', background: '#EAF4FF', border: '1px solid #C7D9F540' }}>
-            <Typography sx={{ fontSize: '0.7rem', fontWeight: 800, color: '#1A3A6B', mb: 0.4 }}>Comment sont calculées ces prévisions ?</Typography>
-            <Typography sx={{ fontSize: '0.71rem', color: '#64748B', lineHeight: 1.7 }}>
-              M2 analyse vos résultats passés, absences et évolution de notes pour évaluer votre risque académique. M3 prédit votre moyenne finale à partir de vos contrôles continus et de votre trajectoire.
-            </Typography>
-          </Box>
-        </Box>
-      </Card>
-    </Box>
-  );
-}
-
 // ── MAIN COMPONENT ─────────────────────────────────────────────────────────
 const EtudiantDashboard = () => {
   const navigate = useNavigate();
@@ -306,6 +153,8 @@ const EtudiantDashboard = () => {
   const [dashLoading, setDashLoading] = useState(true);
   const [absLoading, setAbsLoading]   = useState(true);
   const [infoModal, setInfoModal]     = useState({ open: false, key: null });
+  const [risqueOpen, setRisqueOpen]   = useState(false);
+  const [risqueMatieres, setRisqueMatieres] = useState([]);
 
   const openInfo  = (key) => setInfoModal({ open: true, key });
   const closeInfo = () => setInfoModal({ open: false, key: null });
@@ -333,6 +182,22 @@ const EtudiantDashboard = () => {
       .catch(err => console.error('Erreur absences:', err))
       .finally(() => setAbsLoading(false));
   }, []);
+
+  // Popup "matières à risque" affichée une seule fois par session de connexion
+  useEffect(() => {
+    if (dashLoading) return;
+    if (sessionStorage.getItem('etuRisqueVu')) return;
+
+    const aRisque = deriveMatieres(dashData, rawNotes)
+      .filter(m => m.note > 0 && m.note < 12)
+      .sort((a, b) => a.note - b.note);
+
+    if (aRisque.length > 0) {
+      setRisqueMatieres(aRisque);
+      setRisqueOpen(true);
+      sessionStorage.setItem('etuRisqueVu', '1');
+    }
+  }, [dashLoading, dashData, rawNotes]);
 
   if (loading) {
     return (
@@ -401,6 +266,15 @@ const EtudiantDashboard = () => {
   })));
 
   const evolutionData = dashData?.evolution?.length ? dashData.evolution : evolutionCalculee;
+
+  // Moyenne générale calculée dynamiquement à partir des notes réelles
+  // (fallback sur la valeur stockée si aucune note n'est disponible)
+  const moyenneCalculee = matieres.length > 0
+    ? Math.round((matieres.reduce((s, m) => s + m.note, 0) / matieres.length) * 100) / 100
+    : null;
+  const moyenneGenerale = moyenneCalculee != null
+    ? moyenneCalculee
+    : (profile.etudiant?.moyenne_generale != null ? parseFloat(profile.etudiant.moyenne_generale) : null);
 
   // Limites Y pour le graphe évolution
   const yMin = evolutionData.length
@@ -490,68 +364,6 @@ const EtudiantDashboard = () => {
         </Box>
       </Box>
 
-      {/* ── PRÉDICTIONS ML ─────────────────────────────────────────── */}
-      {profile.etudiant && (() => {
-        // Use computed average from actual notes if available, else stored value
-        const computedMoy = matieres.length > 0
-          ? matieres.reduce((s, m) => s + m.note, 0) / matieres.length
-          : null;
-        const moy = parseFloat((computedMoy ?? parseFloat(profile.etudiant.moyenne_generale) ?? 10).toFixed(2));
-
-        const semRaw = parseInt(dashData?.stats?.semestre_actuel) || 1;
-        const niveauMap = { 1: 'L1', 2: 'L1', 3: 'L2', 4: 'L2', 5: 'L3', 6: 'L3' };
-        const niveau = niveauMap[semRaw] || 'L1';
-        const filiere = profile.etudiant.specialite_nom || 'Informatique';
-
-        // taux_absence: ratio of non-justified absences * 10, min 5 when no data
-        const tauxAbs = absences.stats.total > 0
-          ? Math.min(100, parseFloat((absences.stats.non_justifiees / absences.stats.total * 30 + absences.stats.total * 1.5).toFixed(1)))
-          : 5;
-
-        // participation: decreases with non-justified absences (0–10 scale)
-        const participation = Math.max(0, Math.min(10, Math.round(10 - absences.stats.non_justifiees * 0.8)));
-
-        const nbSous10 = matieres.filter(m => m.note < 10).length;
-        const ratioNotes = matieres.length > 0 ? (matieres.filter(m => m.note != null && m.note > 0).length / matieres.length) : 0.8;
-
-        // Use real exam notes sorted chronologically as cc1/cc2/cc3 proxies
-        const sortedNoteValues = [...rawNotes]
-          .sort((a, b) => (a.id_examen || 0) - (b.id_examen || 0))
-          .map(n => parseFloat(n.note) || moy)
-          .filter(v => v > 0);
-        const cc1 = Math.min(20, Math.max(0, parseFloat((sortedNoteValues[0] ?? moy * 0.95).toFixed(2))));
-        const cc2 = Math.min(20, Math.max(0, parseFloat((sortedNoteValues[Math.floor(sortedNoteValues.length / 2)] ?? moy).toFixed(2))));
-        const cc3 = Math.min(20, Math.max(0, parseFloat((sortedNoteValues[sortedNoteValues.length - 1] ?? moy * 1.05).toFixed(2))));
-
-        const prefilledData = {
-          m2: {
-            moy_semestre_prec: moy,
-            note_cc1: cc1,
-            note_cc2: cc2,
-            note_cc3: cc3,
-            taux_absence: tauxAbs,
-            nb_echecs_anterieurs: nbSous10,
-            evolution_notes: parseFloat((cc3 - cc1).toFixed(2)),
-            participation,
-            niveau,
-            filiere,
-          },
-          m3: {
-            moy_semestre_prec: moy,
-            note_cc1: cc1,
-            note_cc2: cc2,
-            note_cc3: cc3,
-            taux_absence_actuel: tauxAbs,
-            pente_evolution: parseFloat((cc3 - cc1).toFixed(2)),
-            nb_matieres_sous_10: nbSous10,
-            ratio_notes_obtenues: parseFloat(ratioNotes.toFixed(2)),
-            niveau,
-            filiere,
-          },
-        };
-        return <EtudiantMLPanel prefilledData={prefilledData} />;
-      })()}
-
       {/* ── STATS CARDS ─────────────────────────────────────────────── */}
       <Grid container spacing={3} sx={{ mb: 4 }}>
         {[
@@ -564,10 +376,8 @@ const EtudiantDashboard = () => {
           {
             icon: '⭐', label: 'Moyenne générale', color: COLORS.success,
             bg: `linear-gradient(135deg, ${COLORS.success}08, ${COLORS.success}15)`,
-            value: profile.etudiant?.moyenne_generale != null
-              ? `${parseFloat(profile.etudiant.moyenne_generale).toFixed(2)}`
-              : '—',
-            sub: profile.etudiant?.moyenne_generale != null ? '/20' : 'Non calculée',
+            value: moyenneGenerale != null ? `${moyenneGenerale.toFixed(2)}` : '—',
+            sub: moyenneGenerale != null ? '/20' : 'Non calculée',
           },
           {
             icon: '🏆', label: 'Classement', color: COLORS.warning,
@@ -977,6 +787,14 @@ const EtudiantDashboard = () => {
 
       {/* Info Modal */}
       <InfoModal open={infoModal.open} onClose={closeInfo} cfg={CARD_INFO_CONFIGS[infoModal.key]} />
+
+      {/* Alerte "matières à risque" à la connexion */}
+      <AlerteRisqueDialog
+        open={risqueOpen}
+        onClose={() => setRisqueOpen(false)}
+        matieres={risqueMatieres}
+        onVoirNotes={() => { setRisqueOpen(false); navigate('/dashboard/etudiant/notes'); }}
+      />
 
     </Box>
   );
