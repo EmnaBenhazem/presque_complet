@@ -45,12 +45,9 @@ async function seed() {
     const sp2 = s2.rows[0].id_specialite;
     console.log(`Specialites: ${sp1}, ${sp2}`);
 
-    // ── 3. ENSEIGNANT_MATIERE (link teacher to both specialites) ─────────
-    await client.query(
-      `INSERT INTO enseignant_matiere (numero_utilisateur, id_specialite) VALUES ($1, $2), ($1, $3)`,
-      [ENSEIGNANT_ID, sp1, sp2]
-    );
-    console.log('Enseignant lie aux specialites');
+    // ── 3. ENSEIGNANT_MATIERE : le lien enseignant↔matières est créé après
+    //        la création des matières (étape 4), car la table référence
+    //        désormais id_matiere et non id_specialite.
 
     // ── 4. MATIERES ──────────────────────────────────────────────────────
     const matieres1 = [
@@ -83,6 +80,15 @@ async function seed() {
       matIds.push(r.rows[0].id_matiere);
     }
     console.log('Matieres creees:', matIds.length);
+
+    // ── 3bis. Lien enseignant ↔ matières créées ──────────────────────────
+    await client.query(
+      `INSERT INTO enseignant_matiere (numero_utilisateur, id_matiere)
+       SELECT $1, UNNEST($2::int[])
+       ON CONFLICT (numero_utilisateur, id_matiere) DO NOTHING`,
+      [ENSEIGNANT_ID, matIds]
+    );
+    console.log('Enseignant lie aux matieres');
 
     // ── 5. ETUDIANTS ─────────────────────────────────────────────────────
     const students = [

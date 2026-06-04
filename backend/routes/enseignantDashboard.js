@@ -19,6 +19,7 @@ const {
   justifierAbsence,
   deleteAbsence,
   marquerAbsenceEtudiant,
+  getJustifications,
 } = require("../controllers/enseignantDashboardController");
 const { authenticateToken, authorize } = require("../middleware/auth");
 
@@ -41,6 +42,7 @@ router.get("/absences", getAbsences);
 router.post("/absences", saveAbsences);
 router.post("/absences/marquer", marquerAbsenceEtudiant);
 router.get("/absences/historique", getHistoriqueAbsences);
+router.get("/absences/justifications", getJustifications);
 router.patch("/absences/:id/justifier", justifierAbsence);
 router.delete("/absences/:id", deleteAbsence);
 

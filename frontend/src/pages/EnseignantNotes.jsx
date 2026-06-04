@@ -293,7 +293,7 @@ const EnseignantNotes = () => {
         etudiants.map((etudiant) => {
           const updatedNotes = { ...etudiant.notes };
           evaluations.forEach((evaluation) => {
-            const key = `${etudiant.id}-${evaluation.id}`;
+            const key = `${etudiant.id}|${evaluation.id}`;
             if (editedNotes[key] !== undefined) {
               updatedNotes[evaluation.id] = parseFloat(editedNotes[key]) || null;
             }

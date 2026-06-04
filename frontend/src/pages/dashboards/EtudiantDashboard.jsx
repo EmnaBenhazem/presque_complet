@@ -10,6 +10,7 @@ import {
 import { InfoOutlined, Close, TrendingUp, TrendingDown, MenuBook, EmojiEvents, Person, EventNote } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import AlerteRisqueDialog from '../../components/Etudiant/AlerteRisqueDialog';
+import { useAppearance } from '../../contexts/AppearanceContext';
 import {
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
   LineChart, Line, XAxis, YAxis, CartesianGrid,
@@ -145,6 +146,8 @@ const InfoModal = ({ open, onClose, cfg }) => {
 // ── MAIN COMPONENT ─────────────────────────────────────────────────────────
 const EtudiantDashboard = () => {
   const navigate = useNavigate();
+  const { mode } = useAppearance();
+  const darkUI = mode === 'dark';
   const [profile, setProfile]         = useState(null);
   const [dashData, setDashData]       = useState(null);
   const [rawNotes, setRawNotes]       = useState([]);
@@ -475,15 +478,21 @@ const EtudiantDashboard = () => {
                     <Paper key={i} sx={{
                       p: 2.5,
                       borderLeft: 4,
-                      borderColor: alerte.type === 'warning' ? '#FFB74D' : alerte.type === 'success' ? '#66BB6A' : '#42A5F5',
-                      background: alerte.type === 'warning' ? '#FFF3E0' : alerte.type === 'success' ? '#E8F5E9' : '#E3F2FD',
+                      borderColor: alerte.type === 'warning' ? '#D32F2F' : alerte.type === 'success' ? '#66BB6A' : '#42A5F5',
+                      background: alerte.type === 'warning' ? '#FFEBEE' : alerte.type === 'success' ? '#E8F5E9' : '#E3F2FD',
                       borderRadius: 2, transition: 'all 0.2s',
                       '&:hover': { transform: 'translateX(4px)', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' },
                     }}>
-                      <Typography variant="body2" sx={{ fontWeight: 700, mb: 0.5, fontSize: '0.9rem' }}>
+                      <Typography variant="body2" sx={{
+                        fontWeight: 700, mb: 0.5, fontSize: '0.9rem',
+                        color: alerte.type === 'warning' ? '#C62828' : 'inherit',
+                      }}>
                         {alerte.type === 'warning' ? '⚠️' : alerte.type === 'success' ? '✅' : '📅'} {alerte.titre}
                       </Typography>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.8rem' }}>
+                      <Typography variant="caption" sx={{
+                        fontSize: '0.8rem',
+                        color: alerte.type === 'warning' ? '#D32F2F' : 'text.secondary',
+                      }}>
                         {alerte.message}
                       </Typography>
                     </Paper>
@@ -723,7 +732,7 @@ const EtudiantDashboard = () => {
                   </Typography>
                 </Box>
               ) : (
-                <Box sx={{ border: '1px solid #E5E7EB', borderRadius: 2, overflow: 'hidden' }}>
+                <Box sx={{ border: `1px solid ${darkUI ? '#2A3A57' : '#E5E7EB'}`, borderRadius: 2, overflow: 'hidden' }}>
                   {absences.absences.map((a, i) => {
                     const dateStr = new Date(a.date_absence).toLocaleDateString('fr-FR', {
                       weekday: 'short', day: '2-digit', month: 'short', year: 'numeric'
@@ -732,13 +741,17 @@ const EtudiantDashboard = () => {
                       <Box key={a.id_absence} sx={{
                         display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap',
                         px: 2.5, py: 1.8,
-                        background: a.justifiee
-                          ? (i % 2 === 0 ? '#F0FDF4' : '#FAFFF9')
-                          : (i % 2 === 0 ? '#FFF5F5' : '#FFFAFA'),
-                        borderBottom: i < absences.absences.length - 1 ? '1px solid #F3F4F6' : 'none',
+                        background: darkUI
+                          ? (a.justifiee
+                              ? (i % 2 === 0 ? 'rgba(16,185,129,0.10)' : 'rgba(16,185,129,0.05)')
+                              : (i % 2 === 0 ? 'rgba(239,68,68,0.10)'  : 'rgba(239,68,68,0.05)'))
+                          : (a.justifiee
+                              ? (i % 2 === 0 ? '#F0FDF4' : '#FAFFF9')
+                              : (i % 2 === 0 ? '#FFF5F5' : '#FFFAFA')),
+                        borderBottom: i < absences.absences.length - 1 ? `1px solid ${darkUI ? '#243248' : '#F3F4F6'}` : 'none',
                         borderLeft: `4px solid ${a.justifiee ? '#10B981' : '#EF4444'}`,
                         transition: 'background 0.15s',
-                        '&:hover': { background: a.justifiee ? '#DCFCE7' : '#FEE2E2' },
+                        '&:hover': { background: darkUI ? (a.justifiee ? 'rgba(16,185,129,0.18)' : 'rgba(239,68,68,0.18)') : (a.justifiee ? '#DCFCE7' : '#FEE2E2') },
                       }}>
                         {/* Date */}
                         <Typography sx={{ fontSize: '0.85rem', fontWeight: 700, minWidth: 130,

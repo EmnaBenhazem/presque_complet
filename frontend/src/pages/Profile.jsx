@@ -15,6 +15,7 @@ import {
   CheckCircle, Person, Email, Phone, CreditCard, Work,
   Delete as DeleteIcon, MarkEmailRead as MarkEmailReadIcon,
 } from '@mui/icons-material';
+import { useTheme } from '@mui/material/styles';
 
 const C = {
   navy: '#1A3A6B', blue: '#4D9FFF', blueB: '#85BFFF', blueL: '#EAF4FF', blueD: '#1A6FD4',
@@ -23,19 +24,35 @@ const C = {
   yellow: '#FFD60A', slate: '#64748B',
 };
 
-const fieldSx = (accent = C.blue, disabled = false) => ({
+const makeFieldSx = (ui) => (accent = C.blue, disabled = false) => ({
   '& .MuiOutlinedInput-root': {
-    borderRadius: '12px', background: disabled ? C.blueL : '#FAFCFF',
-    '& fieldset': { borderColor: disabled ? 'transparent' : C.blueL, borderWidth: '1.5px' },
+    borderRadius: '12px', background: disabled ? ui.fieldDisabledBg : ui.fieldBg,
+    '& fieldset': { borderColor: disabled ? 'transparent' : ui.cardBorder, borderWidth: '1.5px' },
     '&:hover fieldset': { borderColor: disabled ? 'transparent' : `${accent}60` },
     '&.Mui-focused fieldset': { borderColor: accent, boxShadow: `0 0 0 3px ${accent}12` },
   },
   '& .MuiInputLabel-root.Mui-focused': { color: accent },
-  '& .MuiInputBase-input.Mui-disabled': { WebkitTextFillColor: C.navy, opacity: 0.85 },
+  '& .MuiInputBase-input.Mui-disabled': { WebkitTextFillColor: ui.text, opacity: 0.85 },
 });
 
 export default function Profile() {
   const navigate = useNavigate();
+  const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
+  // Couleurs adaptatives au thème (clair / sombre)
+  const ui = {
+    text:            isDark ? '#E8EEF7' : C.navy,
+    textSub:         isDark ? '#94A6C2' : '#64748B',
+    textMuted:       isDark ? '#6E809E' : '#94A3B8',
+    paper:           isDark ? '#16203A' : '#fff',
+    subtle:          isDark ? '#1B2740' : '#F8FAFF',
+    subtle2:         isDark ? '#1B2740' : '#F8FAFC',
+    cardBorder:      isDark ? '#2A3A57' : C.blueL,
+    border:          isDark ? '#2A3A57' : '#E2E8F0',
+    fieldBg:         isDark ? '#1B2740' : '#FAFCFF',
+    fieldDisabledBg: isDark ? '#141D33' : C.blueL,
+  };
+  const fieldSx = makeFieldSx(ui);
   const [searchParams] = useSearchParams();
   const { 
     notifications, 
@@ -212,13 +229,13 @@ export default function Profile() {
       {error && <Alert severity="error" sx={{ mb: 3, borderRadius: '14px' }} onClose={() => setError('')}>{error}</Alert>}
 
       {/* HEADER CARD */}
-      <Card sx={{ borderRadius: '20px', mb: 3, overflow: 'hidden', border: `1.5px solid #E2E8F0`, boxShadow: `0 4px 16px rgba(15,23,42,0.08)` }}>
+      <Card sx={{ borderRadius: '20px', mb: 3, overflow: 'hidden', border: `1.5px solid ${ui.border}`, boxShadow: `0 4px 16px rgba(15,23,42,0.08)` }}>
         {/* Cover Band */}
         <Box sx={{ 
           height: 140, 
           position: 'relative', 
-          background: '#F8FAFF', 
-          borderBottom: '1px solid #E2E8F0',
+          background: ui.subtle,
+          borderBottom: `1px solid ${ui.border}`,
           '&::before': {
             content: '""',
             position: 'absolute',
@@ -237,15 +254,15 @@ export default function Profile() {
               alignItems: 'center', 
               gap: 0.75, 
               fontSize: '12px', 
-              color: '#475569',
+              color: ui.textSub,
               background: 'rgba(255,255,255,0.85)',
               padding: '5px 13px',
               borderRadius: '20px',
               border: '1px solid rgba(255,255,255,0.95)',
               boxShadow: '0 1px 6px rgba(15,23,42,0.07)'
             }}>
-              <Typography sx={{ fontSize: '12px', color: '#475569' }}>Tableau de bord</Typography>
-              <Typography sx={{ fontSize: '12px', color: '#94A3B8' }}>›</Typography>
+              <Typography sx={{ fontSize: '12px', color: ui.textSub }}>Tableau de bord</Typography>
+              <Typography sx={{ fontSize: '12px', color: ui.textMuted }}>›</Typography>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                 <Typography sx={{ fontSize: '12px' }}>👤</Typography>
                 <Typography sx={{ fontSize: '12px', color: C.blue, fontWeight: 700 }}>Mon Profil</Typography>
@@ -327,7 +344,7 @@ export default function Profile() {
             <Typography sx={{ 
               fontWeight: 800, 
               fontSize: '23px', 
-              color: C.navy, 
+              color: ui.text, 
               mb: 1, 
               lineHeight: 1.2 
             }}>
@@ -336,9 +353,9 @@ export default function Profile() {
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
               <Chip 
                 label={getRoleLabel(userData.type_utilisateur)} 
-                sx={{ 
-                  background: '#EEF2FF', 
-                  color: C.navy, 
+                sx={{
+                  background: '#EEF2FF',
+                  color: C.navy,
                   border: '1.5px solid #C7D2FE',
                   fontSize: '11.5px',
                   fontWeight: 600,
@@ -350,9 +367,9 @@ export default function Profile() {
               <Chip 
                 label={`#${userData.numero_utilisateur}`} 
                 sx={{ 
-                  background: '#F8FAFC', 
-                  color: '#475569', 
-                  border: '1.5px solid #E2E8F0',
+                  background: ui.subtle2,
+                  color: ui.textSub,
+                  border: `1.5px solid ${ui.border}`,
                   fontSize: '10.5px',
                   fontWeight: 600,
                   height: 24,
@@ -368,7 +385,7 @@ export default function Profile() {
           <Box sx={{ display: 'flex', gap: 1.25, ml: 'auto', flexShrink: 0, alignSelf: 'flex-end', pb: 0.75 }}>
             {[
               { icon: completionPct === 100 ? '✅' : '⏳', label: completionPct === 100 ? 'Profil complet' : 'Profil incomplet', value: `${completionPct}%`, color: completionPct === 100 ? C.green : C.orange },
-              { icon: '🗓️', label: 'Membre depuis', value: '2026', color: C.navy },
+              { icon: '🗓️', label: 'Membre depuis', value: '2026', color: ui.text },
             ].map((stat, i) => (
               <Box 
                 key={i} 
@@ -379,8 +396,8 @@ export default function Profile() {
                   px: 2.5,
                   py: 1.5,
                   borderRadius: '14px',
-                  background: '#F8FAFF',
-                  border: '1.5px solid #DCE8FD',
+                  background: ui.subtle,
+                  border: `1.5px solid ${ui.cardBorder}`,
                   boxShadow: '0 2px 8px rgba(30,110,245,0.07)',
                   minWidth: 80,
                   cursor: 'default',
@@ -388,13 +405,13 @@ export default function Profile() {
                   '&:hover': {
                     transform: 'translateY(-2px)',
                     boxShadow: '0 6px 18px rgba(30,110,245,0.13)',
-                    background: '#EEF4FF'
+                    background: ui.subtle2
                   }
                 }}
               >
                 <Typography sx={{ fontSize: '16px', mb: 0.5 }}>{stat.icon}</Typography>
                 <Typography sx={{ fontWeight: 800, fontSize: '18px', lineHeight: 1, color: stat.color }}>{stat.value}</Typography>
-                <Typography sx={{ fontSize: '10px', color: '#94A3B8', mt: 0.4, fontWeight: 500, textAlign: 'center' }}>{stat.label}</Typography>
+                <Typography sx={{ fontSize: '10px', color: ui.textMuted, mt: 0.4, fontWeight: 500, textAlign: 'center' }}>{stat.label}</Typography>
               </Box>
             ))}
           </Box>
@@ -426,7 +443,7 @@ export default function Profile() {
                 background: 'transparent',
                 borderBottom: activeTab === tab.key ? `2.5px solid ${C.blue}` : '2.5px solid transparent',
                 '&:hover': { 
-                  color: activeTab === tab.key ? C.blue : '#0F172A',
+                  color: activeTab === tab.key ? C.blue : ui.text,
                   background: 'none !important',
                   boxShadow: 'none !important'
                 },
@@ -460,13 +477,13 @@ export default function Profile() {
         <Grid container spacing={3}>
           <Grid item xs={12} md={4}>
             {/* Aperçu rapide */}
-            <Card sx={{ borderRadius: '20px', border: `1.5px solid ${C.blueL}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)`, mb: 3 }}>
+            <Card sx={{ borderRadius: '20px', border: `1.5px solid ${ui.cardBorder}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)`, mb: 3 }}>
               <CardContent sx={{ p: 3 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 3 }}>
                   <Typography sx={{ fontSize: '1.8rem' }}>📋</Typography>
                   <Box>
-                    <Typography sx={{ fontSize: '1.05rem', color: C.navy, fontWeight: 700 }}>Aperçu rapide</Typography>
-                    <Typography sx={{ fontSize: '0.75rem', color: '#8A9BB0' }}>Vos informations clés</Typography>
+                    <Typography sx={{ fontSize: '1.05rem', color: ui.text, fontWeight: 700 }}>Aperçu rapide</Typography>
+                    <Typography sx={{ fontSize: '0.75rem', color: ui.textSub }}>Vos informations clés</Typography>
                   </Box>
                 </Box>
                 {[
@@ -477,13 +494,13 @@ export default function Profile() {
                   { emoji: '🆔', label: 'MATRICULE', value: userData.numero_utilisateur, color: C.blue },
                   { emoji: '💼', label: 'RÔLE', value: getRoleLabel(userData.type_utilisateur), color: C.blue },
                 ].map((item, i) => (
-                  <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1.5, borderBottom: i < 5 ? `1px solid ${C.blueL}` : 'none' }}>
+                  <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1.5, borderBottom: i < 5 ? `1px solid ${ui.cardBorder}` : 'none' }}>
                     <Box sx={{ width: 40, height: 40, borderRadius: '10px', background: `${item.color}10`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                       <Typography sx={{ fontSize: '1.3rem' }}>{item.emoji}</Typography>
                     </Box>
                     <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography sx={{ fontSize: '0.68rem', color: '#AAB8C8', textTransform: 'uppercase', letterSpacing: '0.5px', mb: 0.3 }}>{item.label}</Typography>
-                      <Typography sx={{ fontSize: '0.9rem', color: C.navy, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.value || '—'}</Typography>
+                      <Typography sx={{ fontSize: '0.68rem', color: ui.textMuted, textTransform: 'uppercase', letterSpacing: '0.5px', mb: 0.3 }}>{item.label}</Typography>
+                      <Typography sx={{ fontSize: '0.9rem', color: ui.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.value || '—'}</Typography>
                     </Box>
                   </Box>
                 ))}
@@ -491,20 +508,20 @@ export default function Profile() {
             </Card>
 
             {/* Complétion */}
-            <Card sx={{ borderRadius: '20px', border: `1.5px solid ${C.blueL}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)` }}>
+            <Card sx={{ borderRadius: '20px', border: `1.5px solid ${ui.cardBorder}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)` }}>
               <CardContent sx={{ p: 3 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3, pb: 3, borderBottom: `1px solid ${C.blueL}` }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3, pb: 3, borderBottom: `1px solid ${ui.cardBorder}` }}>
                   <Box sx={{ width: 70, height: 70, borderRadius: '16px', background: `${C.green}20`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <Typography sx={{ fontSize: '2rem' }}>✅</Typography>
                   </Box>
                   <Box>
-                    <Typography sx={{ fontSize: '1.15rem', color: C.navy, fontWeight: 700, mb: 0.5 }}>Complétion du profil</Typography>
-                    <Typography sx={{ fontSize: '0.85rem', color: '#AAB8C8' }}>{completedFields} / 6 champs remplis</Typography>
+                    <Typography sx={{ fontSize: '1.15rem', color: ui.text, fontWeight: 700, mb: 0.5 }}>Complétion du profil</Typography>
+                    <Typography sx={{ fontSize: '0.85rem', color: ui.textMuted }}>{completedFields} / 6 champs remplis</Typography>
                   </Box>
                 </Box>
                 <Box sx={{ mb: 3 }}>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1.5 }}>
-                    <Typography sx={{ fontSize: '0.9rem', color: '#8A9BB0' }}>Progression</Typography>
+                    <Typography sx={{ fontSize: '0.9rem', color: ui.textSub }}>Progression</Typography>
                     <Typography sx={{ color: C.green, fontSize: '1.5rem' }}>{completionPct}%</Typography>
                   </Box>
                   <Box sx={{ height: 12, borderRadius: 6, background: `${C.green}15`, overflow: 'hidden' }}>
@@ -522,7 +539,7 @@ export default function Profile() {
                     <Box sx={{ width: 32, height: 32, borderRadius: '8px', background: item.done ? `${C.green}30` : `${C.green}10`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       <Typography sx={{ fontSize: '0.9rem', color: C.green }}>✓</Typography>
                     </Box>
-                    <Typography sx={{ fontSize: '0.95rem', color: '#64748B' }}>{item.label}</Typography>
+                    <Typography sx={{ fontSize: '0.95rem', color: ui.textSub }}>{item.label}</Typography>
                   </Box>
                 ))}
               </CardContent>
@@ -531,14 +548,14 @@ export default function Profile() {
 
           <Grid item xs={12} md={8}>
             {/* Informations personnelles */}
-            <Card sx={{ borderRadius: '20px', border: `1.5px solid ${C.blueL}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)` }}>
+            <Card sx={{ borderRadius: '20px', border: `1.5px solid ${ui.cardBorder}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)` }}>
               <CardContent sx={{ p: 4 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                     <Typography sx={{ fontSize: '1.8rem' }}>✏️</Typography>
                     <Box>
-                      <Typography sx={{ fontSize: '1.15rem', color: C.navy, fontWeight: 700 }}>Informations personnelles</Typography>
-                      <Typography sx={{ fontSize: '0.8rem', color: '#8A9BB0' }}>Modifiez et enregistrez vos données</Typography>
+                      <Typography sx={{ fontSize: '1.15rem', color: ui.text, fontWeight: 700 }}>Informations personnelles</Typography>
+                      <Typography sx={{ fontSize: '0.8rem', color: ui.textSub }}>Modifiez et enregistrez vos données</Typography>
                     </Box>
                   </Box>
                   {!editing ? (
@@ -549,7 +566,7 @@ export default function Profile() {
                     }}>Modifier</Button>
                   ) : (
                     <Box sx={{ display: 'flex', gap: 1 }}>
-                      <Button startIcon={<CancelIcon />} onClick={handleCancel} sx={{ textTransform: 'none', px: 2.5, borderRadius: '10px', border: `1.5px solid ${C.blueL}`, color: C.slate }}>Annuler</Button>
+                      <Button startIcon={<CancelIcon />} onClick={handleCancel} sx={{ textTransform: 'none', px: 2.5, borderRadius: '10px', border: `1.5px solid ${ui.cardBorder}`, color: C.slate }}>Annuler</Button>
                       <Button startIcon={<SaveIcon />} onClick={handleSave} disabled={loading} sx={{ textTransform: 'none', color: '#fff', px: 3, borderRadius: '10px', background: C.green, '&:hover': { background: C.greenD } }}>Enregistrer</Button>
                     </Box>
                   )}
@@ -599,13 +616,13 @@ export default function Profile() {
         <Grid container spacing={3}>
           <Grid item xs={12} md={5}>
             {/* Sécurité du compte */}
-            <Card sx={{ borderRadius: '20px', border: `1.5px solid ${C.blueL}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)` }}>
+            <Card sx={{ borderRadius: '20px', border: `1.5px solid ${ui.cardBorder}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)` }}>
               <CardContent sx={{ p: 3 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 3 }}>
                   <Typography sx={{ fontSize: '1.8rem' }}>🔒</Typography>
                   <Box>
-                    <Typography sx={{ fontSize: '1.15rem', color: C.navy, fontWeight: 700 }}>Sécurité du compte</Typography>
-                    <Typography sx={{ fontSize: '0.8rem', color: '#8A9BB0' }}>Gérez vos accès et mots de passe</Typography>
+                    <Typography sx={{ fontSize: '1.15rem', color: ui.text, fontWeight: 700 }}>Sécurité du compte</Typography>
+                    <Typography sx={{ fontSize: '0.8rem', color: ui.textSub }}>Gérez vos accès et mots de passe</Typography>
                   </Box>
                 </Box>
 
@@ -614,13 +631,13 @@ export default function Profile() {
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                     <Typography sx={{ fontSize: '1.5rem' }}>🔑</Typography>
                     <Box>
-                      <Typography sx={{ fontSize: '0.95rem', color: C.navy, mb: 0.3 }}>Mot de passe</Typography>
-                      <Typography sx={{ fontSize: '0.75rem', color: '#8A9BB0' }}>Dernière modification : il y a 3 mois</Typography>
+                      <Typography sx={{ fontSize: '0.95rem', color: ui.text, mb: 0.3 }}>Mot de passe</Typography>
+                      <Typography sx={{ fontSize: '0.75rem', color: ui.textSub }}>Dernière modification : il y a 3 mois</Typography>
                     </Box>
                   </Box>
                   <Button onClick={() => setChangingPwd(true)} sx={{
-                    textTransform: 'none', fontSize: '0.85rem', color: C.navy,
-                    px: 2, py: 0.8, borderRadius: '8px', border: `1.5px solid ${C.blueL}`,
+                    textTransform: 'none', fontSize: '0.85rem', color: ui.text,
+                    px: 2, py: 0.8, borderRadius: '8px', border: `1.5px solid ${ui.cardBorder}`,
                     '&:hover': { background: C.blueL, borderColor: C.blue, color: C.blue },
                   }}>Modifier →</Button>
                 </Box>
@@ -630,13 +647,13 @@ export default function Profile() {
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                     <Typography sx={{ fontSize: '1.5rem' }}>📱</Typography>
                     <Box>
-                      <Typography sx={{ fontSize: '0.95rem', color: C.navy, mb: 0.3 }}>Double authentification</Typography>
-                      <Typography sx={{ fontSize: '0.75rem', color: '#8A9BB0' }}>Sécurisez votre compte via SMS</Typography>
+                      <Typography sx={{ fontSize: '0.95rem', color: ui.text, mb: 0.3 }}>Double authentification</Typography>
+                      <Typography sx={{ fontSize: '0.75rem', color: ui.textSub }}>Sécurisez votre compte via SMS</Typography>
                     </Box>
                   </Box>
                   <Button sx={{
-                    textTransform: 'none', fontSize: '0.85rem', color: C.navy,
-                    px: 2, py: 0.8, borderRadius: '8px', border: `1.5px solid ${C.blueL}`,
+                    textTransform: 'none', fontSize: '0.85rem', color: ui.text,
+                    px: 2, py: 0.8, borderRadius: '8px', border: `1.5px solid ${ui.cardBorder}`,
                     '&:hover': { background: C.blueL, borderColor: C.blue, color: C.blue },
                   }}>Activer →</Button>
                 </Box>
@@ -646,13 +663,13 @@ export default function Profile() {
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                     <Typography sx={{ fontSize: '1.5rem' }}>💻</Typography>
                     <Box>
-                      <Typography sx={{ fontSize: '0.95rem', color: C.navy, mb: 0.3 }}>Sessions actives</Typography>
-                      <Typography sx={{ fontSize: '0.75rem', color: '#8A9BB0' }}>1 session en cours · Chrome, Tunis</Typography>
+                      <Typography sx={{ fontSize: '0.95rem', color: ui.text, mb: 0.3 }}>Sessions actives</Typography>
+                      <Typography sx={{ fontSize: '0.75rem', color: ui.textSub }}>1 session en cours · Chrome, Tunis</Typography>
                     </Box>
                   </Box>
                   <Button sx={{
-                    textTransform: 'none', fontSize: '0.85rem', color: C.navy,
-                    px: 2, py: 0.8, borderRadius: '8px', border: `1.5px solid ${C.blueL}`,
+                    textTransform: 'none', fontSize: '0.85rem', color: ui.text,
+                    px: 2, py: 0.8, borderRadius: '8px', border: `1.5px solid ${ui.cardBorder}`,
                     '&:hover': { background: C.blueL, borderColor: C.blue, color: C.blue },
                   }}>Déconnecter</Button>
                 </Box>
@@ -662,9 +679,9 @@ export default function Profile() {
 
           <Grid item xs={12} md={7}>
             {changingPwd ? (
-              <Card sx={{ borderRadius: '20px', border: `1.5px solid ${C.blueL}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)` }}>
+              <Card sx={{ borderRadius: '20px', border: `1.5px solid ${ui.cardBorder}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)` }}>
                 <CardContent sx={{ p: 4 }}>
-                  <Typography sx={{ fontSize: '1.15rem', color: C.navy, fontWeight: 700, mb: 3 }}>Modifier le mot de passe</Typography>
+                  <Typography sx={{ fontSize: '1.15rem', color: ui.text, fontWeight: 700, mb: 3 }}>Modifier le mot de passe</Typography>
                   <form onSubmit={handlePwdSubmit}>
                     <Grid container spacing={2.5}>
                       <Grid item xs={12}>
@@ -692,7 +709,7 @@ export default function Profile() {
                       </Grid>
                       <Grid item xs={12}>
                         <Box sx={{ display: 'flex', gap: 1.5 }}>
-                          <Button onClick={() => { setChangingPwd(false); setPwdData({ ancien: '', nouveau: '', confirmer: '' }); }} sx={{ textTransform: 'none', px: 3, borderRadius: '10px', border: `1.5px solid ${C.blueL}`, color: C.slate }}>Annuler</Button>
+                          <Button onClick={() => { setChangingPwd(false); setPwdData({ ancien: '', nouveau: '', confirmer: '' }); }} sx={{ textTransform: 'none', px: 3, borderRadius: '10px', border: `1.5px solid ${ui.cardBorder}`, color: C.slate }}>Annuler</Button>
                           <Button type="submit" disabled={loading} sx={{ textTransform: 'none', color: '#fff', px: 4, borderRadius: '10px', background: C.green, '&:hover': { background: C.greenD } }}>
                             {loading ? <CircularProgress size={18} sx={{ color: '#fff' }} /> : 'Sauvegarder'}
                           </Button>
@@ -703,15 +720,15 @@ export default function Profile() {
                 </CardContent>
               </Card>
             ) : (
-              <Card sx={{ borderRadius: '20px', border: `1.5px solid ${C.blueL}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)` }}>
+              <Card sx={{ borderRadius: '20px', border: `1.5px solid ${ui.cardBorder}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)` }}>
                 <CardContent sx={{ p: 4 }}>
-                  <Typography sx={{ fontSize: '1.15rem', color: C.navy, fontWeight: 700, mb: 2 }}>Compte sécurisé</Typography>
+                  <Typography sx={{ fontSize: '1.15rem', color: ui.text, fontWeight: 700, mb: 2 }}>Compte sécurisé</Typography>
                   <Box sx={{ p: 3, borderRadius: '14px', background: `${C.blue}08`, border: `1.5px solid ${C.blue}20` }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                       <Box sx={{ width: 56, height: 56, borderRadius: '14px', background: C.blue, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem' }}>🔒</Box>
                       <Box>
-                        <Typography sx={{ fontSize: '1rem', color: C.navy, mb: 0.5 }}>Compte sécurisé</Typography>
-                        <Typography sx={{ fontSize: '0.8rem', color: '#8A9BB0', mb: 0.8 }}>Dernière modification : il y a 30 jours</Typography>
+                        <Typography sx={{ fontSize: '1rem', color: ui.text, mb: 0.5 }}>Compte sécurisé</Typography>
+                        <Typography sx={{ fontSize: '0.8rem', color: ui.textSub, mb: 0.8 }}>Dernière modification : il y a 30 jours</Typography>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6 }}>
                           <Box sx={{ width: 8, height: 8, borderRadius: '50%', background: C.green }} />
                           <Typography sx={{ fontSize: '0.75rem', color: C.green }}>Aucune activité suspecte détectée</Typography>
@@ -731,16 +748,16 @@ export default function Profile() {
         <Grid container spacing={3}>
           {/* Liste des notifications */}
           <Grid item xs={12} md={8}>
-            <Card sx={{ borderRadius: '20px', border: `1.5px solid ${C.blueL}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)` }}>
+            <Card sx={{ borderRadius: '20px', border: `1.5px solid ${ui.cardBorder}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)` }}>
               <CardContent sx={{ p: 4 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                     <Typography sx={{ fontSize: '1.8rem' }}>🔔</Typography>
                     <Box>
-                      <Typography sx={{ fontSize: '1.15rem', color: C.navy, fontWeight: 700 }}>
+                      <Typography sx={{ fontSize: '1.15rem', color: ui.text, fontWeight: 700 }}>
                         Notifications
                       </Typography>
-                      <Typography sx={{ fontSize: '0.8rem', color: '#8A9BB0' }}>
+                      <Typography sx={{ fontSize: '0.8rem', color: ui.textSub }}>
                         {unreadCount > 0 ? `${unreadCount} non lue${unreadCount > 1 ? 's' : ''}` : 'Toutes lues'}
                       </Typography>
                     </Box>
@@ -758,7 +775,7 @@ export default function Profile() {
                             px: 2,
                             py: 0.8,
                             borderRadius: '10px',
-                            border: `1.5px solid ${C.blueL}`,
+                            border: `1.5px solid ${ui.cardBorder}`,
                             '&:hover': { background: C.blueL },
                           }}
                         >
@@ -794,10 +811,10 @@ export default function Profile() {
                     border: `1.5px dashed ${C.blue}40`
                   }}>
                     <Typography sx={{ fontSize: '3rem', mb: 2 }}>🔕</Typography>
-                    <Typography sx={{ fontSize: '1.1rem', color: C.navy, fontWeight: 600, mb: 1 }}>
+                    <Typography sx={{ fontSize: '1.1rem', color: ui.text, fontWeight: 600, mb: 1 }}>
                       Aucune notification
                     </Typography>
-                    <Typography sx={{ fontSize: '0.9rem', color: '#8A9BB0' }}>
+                    <Typography sx={{ fontSize: '0.9rem', color: ui.textSub }}>
                       Vous serez notifié ici des nouvelles demandes d'accès
                     </Typography>
                   </Box>
@@ -810,8 +827,8 @@ export default function Profile() {
                           mb: 1.5,
                           p: 2.5,
                           borderRadius: '14px',
-                          background: notif.read ? '#F8FAFC' : `${C.blue}08`,
-                          border: `1.5px solid ${notif.read ? '#E2E8F0' : C.blueL}`,
+                          background: notif.read ? ui.subtle2 : `${C.blue}08`,
+                          border: `1.5px solid ${notif.read ? ui.border : ui.cardBorder}`,
                           transition: 'all 0.2s',
                           '&:hover': {
                             transform: 'translateX(4px)',
@@ -823,7 +840,7 @@ export default function Profile() {
                           <Avatar sx={{ 
                             width: 48, 
                             height: 48, 
-                            background: notif.read ? '#E2E8F0' : `${C.blue}20`,
+                            background: notif.read ? ui.border : `${C.blue}20`,
                             fontSize: '1.5rem'
                           }}>
                             {notif.icon}
@@ -835,7 +852,7 @@ export default function Profile() {
                               <Typography sx={{ 
                                 fontWeight: notif.read ? 600 : 800, 
                                 fontSize: '0.95rem', 
-                                color: C.navy 
+                                color: ui.text 
                               }}>
                                 {notif.title}
                               </Typography>
@@ -852,10 +869,10 @@ export default function Profile() {
                           }
                           secondary={
                             <>
-                              <Typography sx={{ fontSize: '0.85rem', color: '#64748B', mb: 0.5 }}>
+                              <Typography sx={{ fontSize: '0.85rem', color: ui.textSub, mb: 0.5 }}>
                                 {notif.message}
                               </Typography>
-                              <Typography sx={{ fontSize: '0.75rem', color: '#94A3B8' }}>
+                              <Typography sx={{ fontSize: '0.75rem', color: ui.textMuted }}>
                                 {notif.timestamp.toLocaleString('fr-FR', {
                                   day: '2-digit',
                                   month: 'short',
@@ -900,15 +917,15 @@ export default function Profile() {
 
           {/* Préférences de notifications */}
           <Grid item xs={12} md={4}>
-            <Card sx={{ borderRadius: '20px', border: `1.5px solid ${C.blueL}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)`, mb: 3 }}>
+            <Card sx={{ borderRadius: '20px', border: `1.5px solid ${ui.cardBorder}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)`, mb: 3 }}>
               <CardContent sx={{ p: 3 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 3 }}>
                   <Typography sx={{ fontSize: '1.5rem' }}>⚙️</Typography>
                   <Box>
-                    <Typography sx={{ fontSize: '1.05rem', color: C.navy, fontWeight: 700 }}>
+                    <Typography sx={{ fontSize: '1.05rem', color: ui.text, fontWeight: 700 }}>
                       Préférences
                     </Typography>
-                    <Typography sx={{ fontSize: '0.75rem', color: '#8A9BB0' }}>
+                    <Typography sx={{ fontSize: '0.75rem', color: ui.textSub }}>
                       Gérez vos notifications
                     </Typography>
                   </Box>
@@ -929,17 +946,17 @@ export default function Profile() {
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       py: 1.5,
-                      borderBottom: `1px solid ${C.blueL}`,
+                      borderBottom: `1px solid ${ui.cardBorder}`,
                       '&:last-child': { borderBottom: 'none' },
                     }}
                   >
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flex: 1 }}>
                       <Typography sx={{ fontSize: '1.3rem' }}>{pref.icon}</Typography>
                       <Box>
-                        <Typography sx={{ fontSize: '0.9rem', color: C.navy, fontWeight: 600 }}>
+                        <Typography sx={{ fontSize: '0.9rem', color: ui.text, fontWeight: 600 }}>
                           {pref.label}
                         </Typography>
-                        <Typography sx={{ fontSize: '0.75rem', color: '#8A9BB0' }}>
+                        <Typography sx={{ fontSize: '0.75rem', color: ui.textSub }}>
                           {pref.desc}
                         </Typography>
                       </Box>
@@ -978,9 +995,9 @@ export default function Profile() {
             </Card>
 
             {/* Statistiques */}
-            <Card sx={{ borderRadius: '20px', border: `1.5px solid ${C.blueL}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)` }}>
+            <Card sx={{ borderRadius: '20px', border: `1.5px solid ${ui.cardBorder}`, boxShadow: `0 2px 12px rgba(0,0,0,0.06)` }}>
               <CardContent sx={{ p: 3 }}>
-                <Typography sx={{ fontSize: '1.05rem', color: C.navy, fontWeight: 700, mb: 2 }}>
+                <Typography sx={{ fontSize: '1.05rem', color: ui.text, fontWeight: 700, mb: 2 }}>
                   📈 Statistiques
                 </Typography>
                 {[
@@ -998,10 +1015,10 @@ export default function Profile() {
                       justifyContent: 'space-between',
                       alignItems: 'center',
                       py: 1.5,
-                      borderBottom: i < 2 ? `1px solid ${C.blueL}` : 'none',
+                      borderBottom: i < 2 ? `1px solid ${ui.cardBorder}` : 'none',
                     }}
                   >
-                    <Typography sx={{ fontSize: '0.9rem', color: '#64748B' }}>
+                    <Typography sx={{ fontSize: '0.9rem', color: ui.textSub }}>
                       {stat.label}
                     </Typography>
                     <Typography sx={{ 

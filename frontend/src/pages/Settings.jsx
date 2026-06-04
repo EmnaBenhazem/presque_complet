@@ -76,6 +76,10 @@ export default function Settings() {
   const navigate = useNavigate();
   const { preferences, togglePreference } = useNotifications();
   const { mode, toggleMode, language, setLanguage } = useAppearance();
+  const darkUI = mode === 'dark';
+  const selBg   = darkUI ? 'rgba(77,159,255,0.20)' : C.blueL;        // sélectionné
+  const offBg   = darkUI ? 'rgba(255,255,255,0.04)' : '#F9FAFB';     // non sélectionné
+  const hoverBg = darkUI ? 'rgba(255,255,255,0.07)' : '#F9FAFB';     // survol
 
   const [activeTab,    setActiveTab]    = useState('systeme');
   const [profile,      setProfile]      = useState(null);
@@ -211,10 +215,10 @@ export default function Settings() {
                   sx={{
                     display: 'flex', alignItems: 'center', gap: 1.5, px: 2, py: 1.5,
                     borderRadius: '12px', cursor: 'pointer', mb: 0.5,
-                    background: activeTab === tab.id ? C.blueL : 'transparent',
+                    background: activeTab === tab.id ? selBg : 'transparent',
                     color: activeTab === tab.id ? C.blue : C.slate,
                     transition: 'all 0.2s',
-                    '&:hover': { background: activeTab === tab.id ? C.blueL : '#F9FAFB' },
+                    '&:hover': { background: activeTab === tab.id ? selBg : hoverBg },
                   }}>
                   <Box sx={{ '& .MuiSvgIcon-root': { fontSize: 20, color: activeTab === tab.id ? C.blue : C.slate } }}>
                     {tab.icon}
@@ -241,7 +245,7 @@ export default function Settings() {
               <Card sx={{ borderRadius: '20px', border: `1px solid ${C.border}`, boxShadow: 'none' }}>
                 <CardContent sx={{ p: 3 }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 3 }}>
-                    <Box sx={{ width: 40, height: 40, borderRadius: 2, background: '#FFF8E1', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.2rem' }}>
+                    <Box sx={{ width: 40, height: 40, borderRadius: 2, background: darkUI ? 'rgba(255,193,7,0.12)' : '#FFF8E1', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.2rem' }}>
                       🎨
                     </Box>
                     <Box>
@@ -284,7 +288,7 @@ export default function Settings() {
                               <Box sx={{ height: 8, width: '40%', borderRadius: 2, background: opt.preview.text, opacity: 0.25 }} />
                             </Box>
                             {/* Label */}
-                            <Box sx={{ px: 2, py: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: selected ? C.blueL : '#F9FAFB' }}>
+                            <Box sx={{ px: 2, py: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: selected ? selBg : offBg }}>
                               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                                 {opt.icon}
                                 <Box>
@@ -322,12 +326,12 @@ export default function Settings() {
                         <Grid item xs={12} sm={4} key={lang.code}>
                           <Box onClick={() => setLanguage(lang.code)}
                             sx={{
-                              borderRadius: '14px', border: `2px solid ${selected ? C.blue : C.border}`,
+                              borderRadius: '14px', border: `2px solid ${selected ? C.blue : (darkUI ? '#2A3A57' : C.border)}`,
                               p: 2, cursor: 'pointer', transition: 'all 0.2s',
-                              background: selected ? C.blueL : '#F9FAFB',
+                              background: selected ? selBg : offBg,
                               boxShadow: selected ? `0 0 0 4px ${C.blue}15` : 'none',
                               display: 'flex', alignItems: 'center', gap: 1.5,
-                              '&:hover': { border: `2px solid ${C.blue}70`, background: C.blueL },
+                              '&:hover': { border: `2px solid ${C.blue}70`, background: selBg },
                             }}>
                             <Typography sx={{ fontSize: '2rem', lineHeight: 1 }}>{lang.flag}</Typography>
                             <Box sx={{ flex: 1 }}>
@@ -342,7 +346,7 @@ export default function Settings() {
                   </Grid>
 
                   {language !== 'fr' && (
-                    <Box sx={{ mt: 2, p: 2, borderRadius: '12px', background: '#FFF8E1', border: '1px solid #FCD34D', display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
+                    <Box sx={{ mt: 2, p: 2, borderRadius: '12px', background: darkUI ? 'rgba(255,193,7,0.12)' : '#FFF8E1', border: '1px solid #FCD34D', display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
                       <Typography sx={{ fontSize: '1.1rem' }}>ℹ️</Typography>
                       <Typography sx={{ fontSize: '0.82rem', color: '#92400E' }}>
                         La traduction complète de l'interface sera disponible prochainement. La préférence est enregistrée et appliquée dès que les traductions seront disponibles.
@@ -388,7 +392,7 @@ export default function Settings() {
                     <React.Fragment key={opt.key}>
                       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', py: 2 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                          <Box sx={{ width: 40, height: 40, borderRadius: 2, background: '#F9FAFB', border: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <Box sx={{ width: 40, height: 40, borderRadius: 2, background: offBg, border: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                             {opt.icon}
                           </Box>
                           <Box>
@@ -422,7 +426,7 @@ export default function Settings() {
                     <React.Fragment key={opt.key}>
                       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', py: 2 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                          <Box sx={{ width: 40, height: 40, borderRadius: 2, background: '#F9FAFB', border: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <Box sx={{ width: 40, height: 40, borderRadius: 2, background: offBg, border: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                             {opt.icon}
                           </Box>
                           <Box>
@@ -503,7 +507,7 @@ export default function Settings() {
 
                   {/* Indicateur de force */}
                   {pwdForm.nouveau && (
-                    <Box sx={{ mt: 2, p: 2, borderRadius: '12px', background: '#F9FAFB', border: `1px solid ${C.border}` }}>
+                    <Box sx={{ mt: 2, p: 2, borderRadius: '12px', background: offBg, border: `1px solid ${C.border}` }}>
                       <Typography sx={{ fontSize: '0.78rem', fontWeight: 600, color: C.slate, mb: 1 }}>Critères du mot de passe :</Typography>
                       {[
                         { ok: pwdForm.nouveau.length >= 8,        label: 'Au moins 8 caractères' },
@@ -560,7 +564,7 @@ export default function Settings() {
                         const date = new Date(item.date_action);
                         const details = typeof item.details === 'string' ? JSON.parse(item.details || '{}') : (item.details || {});
                         return (
-                          <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: 2, px: 2, py: 1.5, borderRadius: '12px', background: i % 2 === 0 ? '#FAFBFF' : '#fff', border: `1px solid ${C.border}`, transition: 'all 0.2s', '&:hover': { border: `1px solid ${C.blue}30` } }}>
+                          <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: 2, px: 2, py: 1.5, borderRadius: '12px', background: darkUI ? (i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'transparent') : (i % 2 === 0 ? '#FAFBFF' : '#fff'), border: `1px solid ${darkUI ? '#2A3A57' : C.border}`, transition: 'all 0.2s', '&:hover': { border: `1px solid ${C.blue}30` } }}>
                             <Box sx={{ width: 36, height: 36, borderRadius: '10px', background: `${meta.color}15`, border: `1px solid ${meta.color}30`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem', flexShrink: 0 }}>
                               {meta.icon}
                             </Box>

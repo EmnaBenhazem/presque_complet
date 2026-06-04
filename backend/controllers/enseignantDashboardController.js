@@ -9,19 +9,28 @@ const getEtablissement = async (numeroUtilisateur) => {
   return rows[0]?.id_etablissement_principal ?? null;
 };
 
+// Depuis la migration vers enseignant_matiere(id_matiere), un enseignant est
+// lié à des MATIÈRES, et la matière porte la spécialité (matiere.id_specialite).
+// La « spécialité enseignée » se dérive donc des matières de l'enseignant.
+// $1 doit toujours être lié à numero_utilisateur de l'enseignant.
+const SPECIALITES_ENSEIGNEES = `
+  SELECT DISTINCT m.id_specialite
+  FROM enseignant_matiere em_src
+  JOIN matiere m ON m.id_matiere = em_src.id_matiere
+  WHERE em_src.numero_utilisateur = $1`;
+
 // GET /api/enseignant/dashboard/filters
 exports.getFilters = async (req, res) => {
   try {
     const numeroUtilisateur = req.user.numero_utilisateur;
 
-    // Specialités assigned to this teacher
+    // Spécialités enseignées (dérivées des matières de l'enseignant)
     const matieres = await sequelize.query(
       `SELECT s.id_specialite, s.nom_specialite, s.code_specialite, n.type_niveau
-       FROM enseignant_matiere em
+       FROM (${SPECIALITES_ENSEIGNEES}) em
        JOIN specialite s ON em.id_specialite = s.id_specialite
        JOIN niveau     n ON s.id_niveau      = n.id_niveau
-       WHERE em.numero_utilisateur = $1
-         AND s.archived = false
+       WHERE s.archived = false
        ORDER BY s.nom_specialite`,
       { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT },
     );
@@ -29,11 +38,11 @@ exports.getFilters = async (req, res) => {
     // Distinct niveau types from the assigned specialites
     const groupes = [...new Set(matieres.map((m) => m.type_niveau))].sort();
 
-    // Actual matiere rows for the séance creation form
+    // Matières réellement enseignées (pour le formulaire de séance / notes)
     const matieresForm = await sequelize.query(
       `SELECT m.id_matiere, m.nom_matiere, m.code_matiere, m.semestre, m.id_specialite
        FROM matiere m
-       JOIN enseignant_matiere em ON em.id_specialite = m.id_specialite
+       JOIN enseignant_matiere em ON em.id_matiere = m.id_matiere
        WHERE em.numero_utilisateur = $1
        ORDER BY m.nom_matiere`,
       { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT },
@@ -44,7 +53,7 @@ exports.getFilters = async (req, res) => {
     const groupesParSpec = await sequelize.query(
       `SELECT e.id_specialite, e.groupe, COUNT(*) AS nb_etudiants
        FROM etudiant e
-       JOIN enseignant_matiere em ON em.id_specialite = e.id_specialite AND em.numero_utilisateur = $1
+       JOIN (${SPECIALITES_ENSEIGNEES}) em ON em.id_specialite = e.id_specialite
        WHERE e.id_etablissement = $2 AND e.groupe IS NOT NULL
        GROUP BY e.id_specialite, e.groupe
        ORDER BY e.id_specialite, e.groupe`,
@@ -90,15 +99,14 @@ exports.getStatsParMatiere = async (req, res) => {
          COUNT(CASE WHEN e.moyenne_generale >= 10 THEN 1 END)          AS nb_reussite,
          COUNT(CASE WHEN e.moyenne_generale <  10 THEN 1 END)          AS nb_a_risque,
          COUNT(CASE WHEN e.moyenne_generale IS NOT NULL THEN 1 END)    AS nb_avec_notes
-       FROM enseignant_matiere em
+       FROM (${SPECIALITES_ENSEIGNEES}) em
        JOIN specialite s  ON em.id_specialite = s.id_specialite
        JOIN niveau     n  ON s.id_niveau      = n.id_niveau
        LEFT JOIN etudiant e
          ON e.id_specialite    = s.id_specialite
         AND e.id_etablissement = $2
        LEFT JOIN utilisateur u ON e.numero_utilisateur = u.numero_utilisateur
-       WHERE em.numero_utilisateur = $1
-         AND s.archived = false
+       WHERE s.archived = false
          AND ($3::text IS NULL OR n.type_niveau = $3)
          ${monthsClause ? `AND (e.numero_utilisateur IS NULL OR EXTRACT(MONTH FROM u.date_creation) ${monthsClause})` : ""}
        GROUP BY s.id_specialite, s.nom_specialite, s.code_specialite, n.type_niveau
@@ -169,9 +177,8 @@ exports.getDashboardStats = async (req, res) => {
        JOIN utilisateur u ON e.numero_utilisateur = u.numero_utilisateur
        JOIN specialite  s ON e.id_specialite      = s.id_specialite
        JOIN niveau      n ON s.id_niveau           = n.id_niveau
-       JOIN enseignant_matiere em
-         ON em.id_specialite      = e.id_specialite
-        AND em.numero_utilisateur = $1
+       JOIN (${SPECIALITES_ENSEIGNEES}) em
+         ON em.id_specialite = e.id_specialite
        WHERE e.id_etablissement = $2
          AND ($3::integer IS NULL OR e.id_specialite = $3)
          AND ($4::text    IS NULL OR n.type_niveau   = $4)
@@ -196,19 +203,16 @@ exports.getDashboardStats = async (req, res) => {
       (parseInt(s.nb_reussite) / totalAvecNotes) * 100,
     );
 
-    // nb_specialites — distinct classes for this teacher
+    // nb_specialites — distinct classes for this teacher (dérivées des matières)
     const specRows = await sequelize.query(
-      `SELECT COUNT(DISTINCT id_specialite) AS nb_specialites
-       FROM enseignant_matiere WHERE numero_utilisateur = $1`,
+      `SELECT COUNT(*) AS nb_specialites FROM (${SPECIALITES_ENSEIGNEES}) sp`,
       { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT }
     );
 
     // nb_matieres — distinct subjects for this teacher
     const matRows = await sequelize.query(
-      `SELECT COUNT(DISTINCT m.id_matiere) AS nb_matieres
-       FROM matiere m
-       JOIN enseignant_matiere em ON em.id_specialite = m.id_specialite
-       WHERE em.numero_utilisateur = $1`,
+      `SELECT COUNT(DISTINCT id_matiere) AS nb_matieres
+       FROM enseignant_matiere WHERE numero_utilisateur = $1`,
       { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT }
     );
 
@@ -219,8 +223,7 @@ exports.getDashboardStats = async (req, res) => {
       const absRows = await sequelize.query(
         `SELECT COUNT(*) AS nb_absences
          FROM absence a
-         JOIN enseignant_matiere em ON em.id_specialite = a.id_specialite
-           AND em.numero_utilisateur = $1`,
+         JOIN (${SPECIALITES_ENSEIGNEES}) em ON em.id_specialite = a.id_specialite`,
         { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT }
       );
       nbAbsences = parseInt(absRows[0]?.nb_absences) || 0;
@@ -323,7 +326,7 @@ exports.getPlanning = async (req, res) => {
        JOIN matiere            m  ON e.id_matiere    = m.id_matiere
        JOIN specialite         s  ON m.id_specialite = s.id_specialite
        JOIN niveau             n  ON s.id_niveau     = n.id_niveau
-       JOIN enseignant_matiere em ON em.id_specialite = s.id_specialite
+       JOIN enseignant_matiere em ON em.id_matiere = m.id_matiere
       WHERE em.numero_utilisateur = $1
         AND e.annee_universitaire  = $2
       ORDER BY e.id_examen DESC`,
@@ -347,11 +350,10 @@ exports.createSeance = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Matière et type sont obligatoires' });
     }
 
-    // Verify the matière belongs to one of the teacher's specialities
+    // Verify the matière is actually assigned to this teacher
     const check = await sequelize.query(
-      `SELECT m.id_matiere FROM matiere m
-       JOIN enseignant_matiere em ON em.id_specialite = m.id_specialite
-       WHERE m.id_matiere = $1 AND em.numero_utilisateur = $2`,
+      `SELECT id_matiere FROM enseignant_matiere
+       WHERE id_matiere = $1 AND numero_utilisateur = $2`,
       { bind: [id_matiere, numeroUtilisateur], type: sequelize.QueryTypes.SELECT }
     );
     if (check.length === 0) {
@@ -410,9 +412,8 @@ exports.getEtudiantsARisque = async (req, res) => {
       JOIN utilisateur u       ON e.numero_utilisateur = u.numero_utilisateur
       JOIN specialite  s       ON e.id_specialite      = s.id_specialite
       JOIN niveau      n       ON s.id_niveau           = n.id_niveau
-      JOIN enseignant_matiere em
-        ON em.id_specialite      = e.id_specialite
-       AND em.numero_utilisateur = $1
+      JOIN (${SPECIALITES_ENSEIGNEES}) em
+        ON em.id_specialite = e.id_specialite
       WHERE e.id_etablissement = $2
         AND e.moyenne_generale < 10
         AND ($3::integer IS NULL OR e.id_specialite = $3)
@@ -497,7 +498,8 @@ exports.getAlertesCritiques = async (req, res) => {
          AND s.archived = false
          AND EXISTS (
            SELECT 1 FROM enseignant_matiere em
-           WHERE em.id_specialite = e.id_specialite
+           JOIN matiere m ON m.id_matiere = em.id_matiere
+           WHERE m.id_specialite = e.id_specialite
              AND em.numero_utilisateur = $1
          )
          AND (
@@ -522,7 +524,7 @@ exports.getAlertesCritiques = async (req, res) => {
     const matRows = await sequelize.query(
       `SELECT m.id_specialite, m.nom_matiere
        FROM matiere m
-       JOIN enseignant_matiere em ON em.id_specialite = m.id_specialite
+       JOIN enseignant_matiere em ON em.id_matiere = m.id_matiere
        WHERE em.numero_utilisateur = $1
        ORDER BY m.nom_matiere`,
       { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT }
@@ -546,7 +548,7 @@ exports.getAlertesCritiques = async (req, res) => {
          JOIN evaluation ev ON ne.id_evaluation = ev.id_evaluation
          JOIN matiere m     ON ev.id_matiere    = m.id_matiere
          JOIN enseignant_matiere em
-           ON em.id_specialite = m.id_specialite AND em.numero_utilisateur = $1
+           ON em.id_matiere = m.id_matiere AND em.numero_utilisateur = $1
          WHERE ne.note IS NOT NULL
          GROUP BY ne.numero_utilisateur, m.id_matiere, m.nom_matiere
        ) sub
@@ -678,7 +680,7 @@ exports.getMatieresARisque = async (req, res) => {
          JOIN evaluation ev ON ne.id_evaluation = ev.id_evaluation
          JOIN matiere m0    ON ev.id_matiere    = m0.id_matiere
          JOIN enseignant_matiere em
-           ON em.id_specialite = m0.id_specialite AND em.numero_utilisateur = $1
+           ON em.id_matiere = m0.id_matiere AND em.numero_utilisateur = $1
          WHERE ne.note IS NOT NULL
          GROUP BY ne.numero_utilisateur, m0.id_matiere
        ) sub
@@ -773,9 +775,8 @@ exports.exportStudentsToExcel = async (req, res) => {
        JOIN utilisateur u ON e.numero_utilisateur = u.numero_utilisateur
        JOIN specialite  s ON e.id_specialite      = s.id_specialite
        JOIN niveau      n ON s.id_niveau           = n.id_niveau
-       JOIN enseignant_matiere em
-         ON em.id_specialite      = e.id_specialite
-        AND em.numero_utilisateur = $1
+       JOIN (${SPECIALITES_ENSEIGNEES}) em
+         ON em.id_specialite = e.id_specialite
        WHERE e.id_etablissement = $2
          AND ($3::integer IS NULL OR e.id_specialite = $3)
          AND ($4::text    IS NULL OR n.type_niveau   = $4)
@@ -935,9 +936,8 @@ exports.getStudents = async (req, res) => {
        JOIN utilisateur u       ON e.numero_utilisateur = u.numero_utilisateur
        JOIN specialite  s       ON e.id_specialite      = s.id_specialite
        JOIN niveau      n       ON s.id_niveau           = n.id_niveau
-       JOIN enseignant_matiere em
-         ON em.id_specialite      = e.id_specialite
-        AND em.numero_utilisateur = $1
+       JOIN (${SPECIALITES_ENSEIGNEES}) em
+         ON em.id_specialite = e.id_specialite
        WHERE e.id_etablissement = $2
          AND s.archived = false
        ORDER BY u.nom, u.prenom`,
@@ -987,7 +987,7 @@ exports.getChartsData = async (req, res) => {
          END AS sort_order,
          COUNT(*) AS nombre
        FROM etudiant e
-       JOIN enseignant_matiere em ON em.id_specialite = e.id_specialite AND em.numero_utilisateur = $1
+       JOIN (${SPECIALITES_ENSEIGNEES}) em ON em.id_specialite = e.id_specialite
        JOIN specialite s ON s.id_specialite = e.id_specialite AND s.archived = false
        WHERE e.id_etablissement = $2
          AND e.moyenne_generale IS NOT NULL
@@ -1017,7 +1017,7 @@ exports.getChartsData = async (req, res) => {
          END AS sort_order,
          COUNT(*) AS value
        FROM etudiant e
-       JOIN enseignant_matiere em ON em.id_specialite = e.id_specialite AND em.numero_utilisateur = $1
+       JOIN (${SPECIALITES_ENSEIGNEES}) em ON em.id_specialite = e.id_specialite
        JOIN specialite s ON s.id_specialite = e.id_specialite AND s.archived = false
        WHERE e.id_etablissement = $2
          AND e.moyenne_generale IS NOT NULL
@@ -1038,7 +1038,7 @@ exports.getChartsData = async (req, res) => {
          COUNT(*) AS nb_etudiants
        FROM etudiant e
        JOIN utilisateur u ON e.numero_utilisateur = u.numero_utilisateur
-       JOIN enseignant_matiere em ON em.id_specialite = e.id_specialite AND em.numero_utilisateur = $1
+       JOIN (${SPECIALITES_ENSEIGNEES}) em ON em.id_specialite = e.id_specialite
        JOIN specialite s ON s.id_specialite = e.id_specialite AND s.archived = false
        WHERE e.id_etablissement = $2
          AND e.moyenne_generale IS NOT NULL
@@ -1061,7 +1061,7 @@ exports.getChartsData = async (req, res) => {
          , 0) AS mastery
        FROM matiere m
        JOIN specialite s ON m.id_specialite = s.id_specialite AND s.archived = false
-       JOIN enseignant_matiere em ON em.id_specialite = s.id_specialite AND em.numero_utilisateur = $1
+       JOIN enseignant_matiere em ON em.id_matiere = m.id_matiere AND em.numero_utilisateur = $1
        LEFT JOIN etudiant e ON e.id_specialite = s.id_specialite AND e.id_etablissement = $2
        WHERE ($3::integer IS NULL OR s.id_specialite = $3)
        GROUP BY m.id_matiere, m.nom_matiere, m.coefficient
@@ -1074,13 +1074,13 @@ exports.getChartsData = async (req, res) => {
       `SELECT COUNT(*) AS total_examens
        FROM examen ex
        JOIN matiere m ON ex.id_matiere = m.id_matiere
-       JOIN enseignant_matiere em ON em.id_specialite = m.id_specialite AND em.numero_utilisateur = $1`,
+       JOIN enseignant_matiere em ON em.id_matiere = m.id_matiere AND em.numero_utilisateur = $1`,
       { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT }
     );
     const [matRow] = await sequelize.query(
       `SELECT COUNT(*) AS total_matieres
        FROM matiere m
-       JOIN enseignant_matiere em ON em.id_specialite = m.id_specialite AND em.numero_utilisateur = $1`,
+       JOIN enseignant_matiere em ON em.id_matiere = m.id_matiere AND em.numero_utilisateur = $1`,
       { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT }
     );
 
@@ -1125,9 +1125,12 @@ exports.getNotes = async (req, res) => {
     if (!id_specialite) return res.status(400).json({ success: false, message: "id_specialite requis" });
     const spId = parseInt(id_specialite);
 
-    // Verify teacher is assigned to this specialite
+    // Verify teacher teaches at least one matière of this specialite
     const check = await sequelize.query(
-      `SELECT 1 FROM enseignant_matiere WHERE numero_utilisateur = $1 AND id_specialite = $2`,
+      `SELECT 1 FROM enseignant_matiere em
+       JOIN matiere m ON m.id_matiere = em.id_matiere
+       WHERE em.numero_utilisateur = $1 AND m.id_specialite = $2
+       LIMIT 1`,
       { bind: [numeroUtilisateur, spId], type: sequelize.QueryTypes.SELECT }
     );
     if (check.length === 0) return res.status(403).json({ success: false, message: "Accès non autorisé" });
@@ -1235,10 +1238,59 @@ const ensureAbsenceTable = async () => {
       type_seance   VARCHAR(20) DEFAULT 'CM',
       semestre      INTEGER,
       justifiee     BOOLEAN DEFAULT false,
-      created_at    TIMESTAMP DEFAULT NOW(),
-      UNIQUE(numero_utilisateur, id_specialite, date_absence, type_seance)
+      created_at    TIMESTAMP DEFAULT NOW()
     )
   `);
+  // Colonnes du modèle par matière + justification (alignées avec l'étudiant)
+  await sequelize.query(`ALTER TABLE absence ADD COLUMN IF NOT EXISTS id_matiere INTEGER`).catch(() => {});
+  await sequelize.query(`ALTER TABLE absence ADD COLUMN IF NOT EXISTS motif TEXT`).catch(() => {});
+  await sequelize.query(`ALTER TABLE absence ADD COLUMN IF NOT EXISTS statut_justification VARCHAR(20) DEFAULT 'non_justifiee'`).catch(() => {});
+  await sequelize.query(`ALTER TABLE absence ADD COLUMN IF NOT EXISTS justificatif TEXT`).catch(() => {});
+  await sequelize.query(`ALTER TABLE absence ADD COLUMN IF NOT EXISTS justificatif_nom VARCHAR(255)`).catch(() => {});
+  await sequelize.query(`ALTER TABLE absence DROP CONSTRAINT IF EXISTS absence_numero_utilisateur_id_specialite_date_absence_type__key`).catch(() => {});
+};
+
+// GET /api/enseignant/dashboard/absences/justifications
+// Demandes de justification en attente, pour les spécialités de l'enseignant.
+exports.getJustifications = async (req, res) => {
+  try {
+    const numeroUtilisateur = req.user.numero_utilisateur;
+    await ensureAbsenceTable();
+    const rows = await sequelize.query(
+      `SELECT a.id_absence, a.date_absence, a.type_seance, a.semestre, a.motif,
+              a.justificatif, a.justificatif_nom, a.statut_justification,
+              a.numero_utilisateur AS id_etudiant,
+              u.nom, u.prenom, e.numero_etudiant, e.groupe,
+              m.nom_matiere, s.nom_specialite
+       FROM absence a
+       JOIN utilisateur u ON u.numero_utilisateur = a.numero_utilisateur
+       JOIN etudiant    e ON e.numero_utilisateur = a.numero_utilisateur
+       LEFT JOIN matiere    m ON m.id_matiere    = a.id_matiere
+       LEFT JOIN specialite s ON s.id_specialite = a.id_specialite
+       WHERE a.statut_justification = 'en_attente'
+         AND a.id_specialite IN (${SPECIALITES_ENSEIGNEES})
+       ORDER BY a.date_absence DESC`,
+      { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT }
+    );
+    const data = rows.map(r => ({
+      id_absence: r.id_absence,
+      id_etudiant: r.id_etudiant,
+      etudiant: `${r.prenom} ${r.nom}`,
+      numero_etudiant: r.numero_etudiant,
+      groupe: r.groupe || null,
+      date_absence: r.date_absence,
+      type_seance: r.type_seance,
+      semestre: r.semestre,
+      matiere: r.nom_matiere || r.nom_specialite || 'Matière',
+      motif: r.motif,
+      justificatif: r.justificatif || null,
+      justificatif_nom: r.justificatif_nom || null,
+    }));
+    res.json({ success: true, total: data.length, data });
+  } catch (error) {
+    console.error("Erreur getJustifications:", error);
+    res.status(500).json({ success: false, message: "Erreur serveur", error: error.message });
+  }
 };
 
 // GET /api/enseignant/dashboard/absences?id_specialite=X&date=Y&type_seance=Z[&groupe=G1]
@@ -1259,7 +1311,7 @@ exports.getAbsences = async (req, res) => {
               a.justifiee
        FROM etudiant e
        JOIN utilisateur u ON e.numero_utilisateur = u.numero_utilisateur
-       JOIN enseignant_matiere em ON em.id_specialite = e.id_specialite AND em.numero_utilisateur = $1
+       JOIN (${SPECIALITES_ENSEIGNEES}) em ON em.id_specialite = e.id_specialite
        LEFT JOIN absence a
          ON a.numero_utilisateur = e.numero_utilisateur
         AND a.id_specialite = $2
@@ -1306,7 +1358,7 @@ exports.getHistoriqueAbsences = async (req, res) => {
          (a.enseignant_id IS NULL) AS declaree_par_etudiant
        FROM etudiant e
        JOIN utilisateur u ON e.numero_utilisateur = u.numero_utilisateur
-       JOIN enseignant_matiere em ON em.id_specialite = e.id_specialite AND em.numero_utilisateur = $1
+       JOIN (${SPECIALITES_ENSEIGNEES}) em ON em.id_specialite = e.id_specialite
        LEFT JOIN absence a ON a.numero_utilisateur = e.numero_utilisateur AND a.id_specialite = $2
        WHERE e.id_etablissement = $3 AND e.id_specialite = $2
        ORDER BY e.groupe NULLS LAST, u.nom, u.prenom, a.date_absence DESC`,
@@ -1368,11 +1420,15 @@ exports.justifierAbsence = async (req, res) => {
     await ensureAbsenceTable();
     const { id } = req.params;
     const { justifiee } = req.body;
+    const enseignantId = req.user.numero_utilisateur;
     await sequelize.query(
-      `UPDATE absence SET justifiee = $1 WHERE id_absence = $2`,
-      { bind: [justifiee !== false, parseInt(id)], type: sequelize.QueryTypes.UPDATE }
+      `UPDATE absence SET justifiee = $1,
+         statut_justification = CASE WHEN $1 THEN 'justifiee' ELSE 'refusee' END,
+         enseignant_id = $3
+       WHERE id_absence = $2`,
+      { bind: [justifiee !== false, parseInt(id), enseignantId], type: sequelize.QueryTypes.UPDATE }
     );
-    res.json({ success: true, message: justifiee !== false ? 'Absence justifiée' : 'Justification annulée' });
+    res.json({ success: true, message: justifiee !== false ? 'Absence justifiée' : 'Justification refusée' });
   } catch (error) {
     console.error('Erreur justifierAbsence:', error);
     res.status(500).json({ success: false, message: 'Erreur serveur', error: error.message });
@@ -1399,8 +1455,7 @@ exports.saveAbsences = async (req, res) => {
     for (const idEtudiant of absents) {
       await sequelize.query(
         `INSERT INTO absence (numero_utilisateur, id_specialite, enseignant_id, date_absence, type_seance, semestre)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (numero_utilisateur, id_specialite, date_absence, type_seance) DO NOTHING`,
+         VALUES ($1, $2, $3, $4, $5, $6)`,
         { bind: [idEtudiant, parseInt(id_specialite), numeroUtilisateur, date, type_seance || 'CM', semestre || null], type: sequelize.QueryTypes.INSERT }
       );
     }
@@ -1437,8 +1492,7 @@ exports.marquerAbsenceEtudiant = async (req, res) => {
 
     await sequelize.query(
       `INSERT INTO absence (numero_utilisateur, id_specialite, enseignant_id, date_absence, type_seance, semestre, justifiee)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (numero_utilisateur, id_specialite, date_absence, type_seance) DO NOTHING`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       { bind: [id_etudiant, parseInt(id_specialite), enseignantId, date, type_seance || 'CM', semestre || null, justifiee === true || justifiee === 'true'], type: sequelize.QueryTypes.INSERT }
     );
     res.json({ success: true, action: 'added', message: 'Absence enregistrée' });

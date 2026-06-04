@@ -4,6 +4,7 @@ import {
   Box, Container, Typography, Button,
   Grid, Card, CardContent, keyframes,
 } from '@mui/material';
+import ChatbotSIAPET from '../components/ChatbotSIAPET';
 
 // ── PALETTE ───────────────────────────────────────
 const C = {
@@ -700,6 +701,9 @@ export default function Landing() {
           </Box>
         </Container>
       </Box>
+
+      {/* ══ CHATBOT (bulle flottante) ════════════ */}
+      <ChatbotSIAPET />
     </Box>
   );
 }

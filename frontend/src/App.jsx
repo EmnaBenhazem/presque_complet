@@ -32,6 +32,7 @@ import EtudiantMesNotes from './pages/EtudiantMesNotes';
 import EtudiantObjectifs from './pages/EtudiantObjectifs';
 import EtudiantEtablissement from './pages/EtudiantEtablissement';
 import EtudiantAbsences from './pages/EtudiantAbsences';
+import EtudiantRapport from './pages/EtudiantRapport';
 import UserManagement from './pages/UserManagement';
 import GestionDemandesAcces from './pages/GestionDemandesAcces';
 import ArchivedUsers from './pages/ArchivedUsers';
@@ -129,6 +130,7 @@ function AppRoutes() {
               <Route path="etudiant/objectifs" element={<EtudiantObjectifs />} />
               <Route path="etudiant/etablissement" element={<EtudiantEtablissement />} />
               <Route path="etudiant/absences" element={<EtudiantAbsences />} />
+              <Route path="etudiant/rapport" element={<EtudiantRapport />} />
               <Route path="profile" element={<Profile />} />
               <Route path="settings" element={<Settings />} />
             </Route>

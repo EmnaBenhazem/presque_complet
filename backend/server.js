@@ -70,7 +70,7 @@ app.use(
     credentials: true,
   }),
 );
-app.use(express.json());
+app.use(express.json({ limit: "8mb" })); // 8mb pour les justificatifs (certificats) en base64
 
 // Routes
 app.use("/api/auth", authRoutes);

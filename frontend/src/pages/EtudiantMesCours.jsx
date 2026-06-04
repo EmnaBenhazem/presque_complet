@@ -3,9 +3,11 @@ import {
   Box, Grid, Card, CardContent, Typography, Chip,
   CircularProgress, Tabs, Tab, Avatar, IconButton, Tooltip,
 } from '@mui/material';
-import { School, MenuBook, Person, ArrowBack } from '@mui/icons-material';
+import { School, MenuBook, Person, ArrowBack, FileDownload, PictureAsPdf } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
+import Papa from 'papaparse';
 import api from '../services/api';
+import { useAppearance } from '../contexts/AppearanceContext';
 
 const C = {
   primary: '#1A3A6B',
@@ -82,8 +84,11 @@ const getSubjectInfo = (name = '') => {
 
 const CourseCard = ({ cours, color }) => {
   const [flipped, setFlipped] = useState(false);
+  const { mode } = useAppearance();
+  const darkUI = mode === 'dark';
   const { emoji, desc: autoDesc } = getSubjectInfo(cours.nom_matiere);
   const description = cours.description || autoDesc;
+  const titleColor = darkUI ? '#E8EEF7' : C.primary;
 
   return (
     <Box
@@ -101,16 +106,16 @@ const CourseCard = ({ cours, color }) => {
         <Box sx={{
           position: 'absolute', inset: 0,
           backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden',
-          borderRadius: 3, border: `1.5px solid ${color}25`,
-          background: '#fff', overflow: 'hidden', p: 2.5,
+          borderRadius: 3, border: `1.5px solid ${darkUI ? '#2A3A57' : `${color}25`}`,
+          background: darkUI ? '#16203A' : '#fff', overflow: 'hidden', p: 2.5,
           display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
-          boxShadow: '0 2px 10px rgba(0,0,0,0.06)',
+          boxShadow: darkUI ? '0 2px 10px rgba(0,0,0,0.35)' : '0 2px 10px rgba(0,0,0,0.06)',
           '&:hover': { boxShadow: `0 8px 28px ${color}22`, borderColor: `${color}50` },
           transition: 'box-shadow 0.25s, border-color 0.25s',
         }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <Box sx={{ flex: 1 }}>
-              <Typography sx={{ fontWeight: 800, fontSize: '1rem', color: C.primary, mb: 0.5, lineHeight: 1.3 }}>
+              <Typography sx={{ fontWeight: 800, fontSize: '1rem', color: titleColor, mb: 0.5, lineHeight: 1.3 }}>
                 {cours.nom_matiere}
               </Typography>
               <Chip
@@ -131,7 +136,7 @@ const CourseCard = ({ cours, color }) => {
           <Box>
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 1 }}>
               <Chip label={`Coef. ${cours.coefficient ?? 1}`} size="small"
-                sx={{ background: '#F0F4FF', color: C.primary, fontWeight: 700, fontSize: '0.7rem' }} />
+                sx={{ background: darkUI ? 'rgba(77,159,255,0.16)' : '#F0F4FF', color: darkUI ? '#9CC6FF' : C.primary, fontWeight: 700, fontSize: '0.7rem' }} />
               <Chip label={`S${cours.semestre}`} size="small"
                 sx={{ background: `${color}18`, color, fontWeight: 700, fontSize: '0.7rem' }} />
             </Box>
@@ -159,10 +164,10 @@ const CourseCard = ({ cours, color }) => {
           backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden',
           transform: 'rotateY(180deg)',
           borderRadius: 3, overflow: 'hidden', p: 2.5,
-          background: `linear-gradient(145deg, ${color}18 0%, ${color}30 100%)`,
-          border: `1.5px solid ${color}45`,
+          background: darkUI ? `linear-gradient(145deg, ${color}1F 0%, #16203A 90%)` : `linear-gradient(145deg, ${color}18 0%, ${color}30 100%)`,
+          border: `1.5px solid ${darkUI ? '#2A3A57' : `${color}45`}`,
           display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
-          boxShadow: `0 6px 24px ${color}22`,
+          boxShadow: darkUI ? '0 6px 24px rgba(0,0,0,0.4)' : `0 6px 24px ${color}22`,
         }}>
           {/* titre dos */}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2, mb: 1 }}>
@@ -173,14 +178,14 @@ const CourseCard = ({ cours, color }) => {
             }}>
               {emoji}
             </Box>
-            <Typography sx={{ fontWeight: 800, fontSize: '0.95rem', color: C.primary, lineHeight: 1.2 }}>
+            <Typography sx={{ fontWeight: 800, fontSize: '0.95rem', color: titleColor, lineHeight: 1.2 }}>
               {cours.nom_matiere}
             </Typography>
           </Box>
 
           {/* description */}
           <Typography sx={{
-            fontSize: '0.78rem', color: '#374151', lineHeight: 1.55,
+            fontSize: '0.78rem', color: darkUI ? '#C7D2E0' : '#374151', lineHeight: 1.55,
             flex: 1, overflow: 'hidden',
             display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical',
           }}>
@@ -211,6 +216,8 @@ const CourseCard = ({ cours, color }) => {
 
 export default function EtudiantMesCours() {
   const navigate = useNavigate();
+  const { mode } = useAppearance();
+  const darkUI = mode === 'dark';
   const [cours, setCours] = useState([]);
   const [loading, setLoading] = useState(true);
   const [semestre, setSemestre] = useState(0);
@@ -230,6 +237,70 @@ export default function EtudiantMesCours() {
     : cours.filter(c => c.semestre === semestres[semestre - 1]);
 
   const totalCoefs = cours.reduce((s, c) => s + (parseFloat(c.coefficient) || 1), 0);
+
+  // ── EXPORT ───────────────────────────────────────────────────────────────
+  const DANGER = '#EF4444';
+  const periodeLabel = semestre === 0 ? 'Tous les semestres' : `Semestre ${semestres[semestre - 1]}`;
+  const specialiteLabel = cours[0]?.nom_specialite || '';
+  const dateStr = new Date().toLocaleDateString('fr-FR').replace(/\//g, '-');
+
+  const downloadBlob = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportCSV = () => {
+    const rows = filtered.map(c => ({
+      Semestre: `S${c.semestre || ''}`,
+      Matière: c.nom_matiere,
+      Code: c.code_matiere || '',
+      Coefficient: c.coefficient ?? 1,
+      Enseignant: c.enseignant || '',
+      Spécialité: c.nom_specialite || '',
+    }));
+    const csv = Papa.unparse(rows);
+    downloadBlob(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' }), `mes_cours_${dateStr}.csv`);
+  };
+
+  const exportPDF = () => {
+    const win = window.open('', '_blank');
+    if (!win) return;
+    const esc = (v) => String(v ?? '').replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
+    const bodyRows = filtered.map(c => `<tr>
+        <td style="text-align:center">S${esc(c.semestre)}</td>
+        <td>${esc(c.nom_matiere)}</td>
+        <td style="text-align:center">${esc(c.code_matiere)}</td>
+        <td style="text-align:center">${esc(c.coefficient ?? 1)}</td>
+        <td>${esc(c.enseignant)}</td>
+      </tr>`).join('');
+    win.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8">
+      <title>Mes cours</title>
+      <style>
+        *{font-family:Arial,Helvetica,sans-serif;}
+        body{padding:28px;color:#1f2937;}
+        h1{font-size:20px;margin:0 0 4px;color:#1A3A6B;}
+        .sub{color:#6b7280;font-size:12px;margin-bottom:16px;}
+        table{width:100%;border-collapse:collapse;font-size:12px;}
+        th,td{border:1px solid #e5e7eb;padding:7px 9px;}
+        th{background:#f3f6fb;text-align:left;color:#374151;}
+        @media print{button{display:none;}}
+      </style></head><body>
+      <h1>Mes Cours</h1>
+      <div class="sub">${esc(specialiteLabel)}${specialiteLabel ? ' — ' : ''}${esc(periodeLabel)} — ${filtered.length} matière(s) — édité le ${new Date().toLocaleDateString('fr-FR')}</div>
+      <table>
+        <thead><tr><th style="text-align:center">Sem.</th><th>Matière</th><th style="text-align:center">Code</th><th style="text-align:center">Coef.</th><th>Enseignant</th></tr></thead>
+        <tbody>${bodyRows}</tbody>
+      </table>
+      <script>window.onload=function(){window.print();}<\/script>
+      </body></html>`);
+    win.document.close();
+  };
 
   if (loading) {
     return (
@@ -264,14 +335,38 @@ export default function EtudiantMesCours() {
           </Typography>
         </Box>
         </Box>
-        <Tooltip title="Retour au tableau de bord">
-          <IconButton onClick={() => navigate('/dashboard/etudiant')}
-            sx={{ width: 44, height: 44, borderRadius: '14px', background: '#F0F4FF', border: '2px solid #3B82F640', color: '#3B82F6',
-              transition: 'all 0.3s ease',
-              '&:hover': { background: '#3B82F620', transform: 'translateY(-2px)', boxShadow: '0 4px 12px #3B82F625' } }}>
-            <ArrowBack sx={{ fontSize: 20 }} />
-          </IconButton>
-        </Tooltip>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Tooltip title="Exporter en CSV">
+            <span>
+              <IconButton onClick={exportCSV} disabled={cours.length === 0}
+                sx={{ width: 44, height: 44, borderRadius: '14px', background: `${C.green}1A`, border: `2px solid ${C.green}40`, color: C.green,
+                  transition: 'all 0.3s ease',
+                  '&:hover': { background: `${C.green}28`, transform: 'translateY(-2px)', boxShadow: `0 4px 12px ${C.green}30` },
+                  '&:disabled': { background: '#F3F4F6', border: '2px solid #E5E7EB', color: '#9CA3AF' } }}>
+                <FileDownload sx={{ fontSize: 20 }} />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title="Exporter en PDF">
+            <span>
+              <IconButton onClick={exportPDF} disabled={cours.length === 0}
+                sx={{ width: 44, height: 44, borderRadius: '14px', background: `${DANGER}14`, border: `2px solid ${DANGER}40`, color: DANGER,
+                  transition: 'all 0.3s ease',
+                  '&:hover': { background: `${DANGER}22`, transform: 'translateY(-2px)', boxShadow: `0 4px 12px ${DANGER}30` },
+                  '&:disabled': { background: '#F3F4F6', border: '2px solid #E5E7EB', color: '#9CA3AF' } }}>
+                <PictureAsPdf sx={{ fontSize: 20 }} />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title="Retour au tableau de bord">
+            <IconButton onClick={() => navigate('/dashboard/etudiant')}
+              sx={{ width: 44, height: 44, borderRadius: '14px', background: '#F0F4FF', border: '2px solid #3B82F640', color: '#3B82F6',
+                transition: 'all 0.3s ease',
+                '&:hover': { background: '#3B82F620', transform: 'translateY(-2px)', boxShadow: '0 4px 12px #3B82F625' } }}>
+              <ArrowBack sx={{ fontSize: 20 }} />
+            </IconButton>
+          </Tooltip>
+        </Box>
       </Box>
 
       {/* Stats */}
@@ -317,7 +412,7 @@ export default function EtudiantMesCours() {
       {filtered.length === 0 ? (
         <Box sx={{ py: 10, textAlign: 'center' }}>
           <Typography sx={{ fontSize: '3rem', mb: 2 }}>📭</Typography>
-          <Typography variant="h6" sx={{ fontWeight: 700, color: C.primary, mb: 1 }}>
+          <Typography variant="h6" sx={{ fontWeight: 700, color: darkUI ? '#E8EEF7' : C.primary, mb: 1 }}>
             Aucun cours trouvé
           </Typography>
           <Typography color="text.secondary">
@@ -340,7 +435,7 @@ export default function EtudiantMesCours() {
                     }}>
                       <MenuBook sx={{ color, fontSize: 20 }} />
                     </Box>
-                    <Typography sx={{ fontWeight: 800, fontSize: '1.05rem', color: C.primary }}>
+                    <Typography sx={{ fontWeight: 800, fontSize: '1.05rem', color: darkUI ? '#E8EEF7' : C.primary }}>
                       Semestre {s}
                     </Typography>
                     <Chip

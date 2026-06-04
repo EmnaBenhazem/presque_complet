@@ -14,6 +14,7 @@ import {
 import { keyframes } from '@mui/material';
 import NotificationSystem from '../NotificationSystem';
 import socketService from '../../services/socketService';
+import { useAppearance } from '../../contexts/AppearanceContext';
 
 // ── EXACT palette from Landing + Login ────────────
 const C = {
@@ -65,6 +66,8 @@ export default function DashboardLayout() {
   const isMobile  = useMediaQuery(theme.breakpoints.down('md'));
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [anchorEl,   setAnchorEl]   = useState(null);
+  const { mode } = useAppearance();
+  const darkUI = mode === 'dark';
 
   // Connexion Socket.IO au montage du composant
   useEffect(() => {
@@ -98,7 +101,7 @@ export default function DashboardLayout() {
       { text: 'Analytics',          icon: '📈', path: '/dashboard/admin/analytics' },
       { text: 'Rapports',       icon: '📋', path: '/dashboard/admin/rapports' },
       { text: 'Mon Profil',     icon: '👨‍💼', path: '/dashboard/profile' },
-      { text: 'Paramètres',     icon: '⚙️', path: '/dashboard/settings'          },
+      { text: 'Paramètres', icon: '⚙️', path: '/dashboard/settings' },
     ],
     recteur: [
       { text: "Vue d'ensemble",     icon: '📊', path: '/dashboard/recteur' },
@@ -108,7 +111,7 @@ export default function DashboardLayout() {
       { text: 'Rapports',           icon: '📋', path: '/dashboard/admin/rapports' },
       { divider: true },
       { text: 'Mon Profil',         icon: '👨‍💼', path: '/dashboard/profile' },
-      { text: 'Paramètres',         icon: '⚙️', path: '/dashboard/settings'          },
+      { text: 'Paramètres', icon: '⚙️', path: '/dashboard/settings' },
     ],
     directeur: [
       { text: "Vue d'ensemble",     icon: '📊', path: '/dashboard/directeur' },
@@ -118,7 +121,7 @@ export default function DashboardLayout() {
       { text: 'Rapports',           icon: '📋', path: '/dashboard/admin/rapports' },
       { divider: true },
       { text: 'Mon Profil',         icon: '👨‍💼', path: '/dashboard/profile' },
-      { text: 'Paramètres',         icon: '⚙️', path: '/dashboard/settings'         },
+      { text: 'Paramètres', icon: '⚙️', path: '/dashboard/settings' },
     ],
     enseignant: [
       { text: 'Dashboard',   icon: '📊', path: '/dashboard/enseignant' },
@@ -129,6 +132,7 @@ export default function DashboardLayout() {
       { text: 'Analyses',    icon: '📈', path: '/analyses'             },
       { text: 'Rapports',    icon: '📑', path: '/rapports'             },
       { text: 'Mon Profil',  icon: '👨‍🏫', path: '/dashboard/profile'    },
+      { text: 'Paramètres', icon: '⚙️', path: '/dashboard/settings' },
     ],
     etudiant: [
       { text: 'Dashboard',  icon: '📊', path: '/dashboard/etudiant'  },
@@ -136,8 +140,9 @@ export default function DashboardLayout() {
       { text: 'Mes notes',  icon: '📝', path: '/dashboard/etudiant/notes' },
       { text: 'Objectifs',  icon: '🎯', path: '/dashboard/etudiant/objectifs' },
       { text: 'Absences',   icon: '📋', path: '/dashboard/etudiant/absences' },
-      { text: 'Ressources', icon: '📖', path: '/resources'            },
+      { text: 'Rapport',    icon: '📑', path: '/dashboard/etudiant/rapport' },
       { text: 'Mon Profil', icon: '👨‍🎓', path: '/dashboard/profile'    },
+      { text: 'Paramètres', icon: '⚙️', path: '/dashboard/settings' },
     ],
   };
 
@@ -169,9 +174,11 @@ export default function DashboardLayout() {
           }),
           '& .MuiDrawer-paper': {
             width: DRAWER_W, boxSizing: 'border-box',
-            background: `linear-gradient(160deg, ${C.navy} 0%, #1E4880 60%, #1A3A6B 100%)`,
-            borderRight: 'none',
-            boxShadow: `6px 0 40px rgba(26,58,107,0.35)`,
+            background: darkUI
+              ? 'linear-gradient(160deg, #0A1322 0%, #0D1A2E 55%, #0A1626 100%)'
+              : `linear-gradient(160deg, ${C.navy} 0%, #1E4880 60%, #1A3A6B 100%)`,
+            borderRight: darkUI ? '1px solid #1E2A40' : 'none',
+            boxShadow: darkUI ? '6px 0 40px rgba(0,0,0,0.5)' : `6px 0 40px rgba(26,58,107,0.35)`,
             overflow: 'hidden',
           },
         }}
@@ -307,7 +314,7 @@ export default function DashboardLayout() {
       {/* ══════════════════════════════════════════
           MAIN AREA
          ══════════════════════════════════════════ */}
-      <Box component="main" sx={{
+      <Box component="main" className="dashboard-main-content" sx={{
         flexGrow: 1,
         minWidth: 0,
         overflow: 'auto',
@@ -321,18 +328,18 @@ export default function DashboardLayout() {
 
         {/* ── Topbar — sans animations ── */}
         <AppBar position="sticky" elevation={0} sx={{
-          background: 'rgba(255,255,255,0.97)',
+          background: darkUI ? 'rgba(22,32,58,0.97)' : 'rgba(255,255,255,0.97)',
           backdropFilter: 'blur(20px)',
-          borderBottom: `1.5px solid ${C.blueL}`,
-          boxShadow: `0 4px 28px ${C.blue}10`,
-          color: C.navy,
+          borderBottom: `1.5px solid ${darkUI ? '#2A3A57' : C.blueL}`,
+          boxShadow: darkUI ? '0 4px 28px rgba(0,0,0,0.4)' : `0 4px 28px ${C.blue}10`,
+          color: darkUI ? '#E8EEF7' : C.navy,
         }}>
           <Toolbar sx={{ gap: 1.5, minHeight: '68px !important' }}>
 
             <IconButton onClick={() => setDrawerOpen(!drawerOpen)} sx={{
-              color: C.navy, borderRadius: '10px', width: 38, height: 38,
+              color: darkUI ? '#E8EEF7' : C.navy, borderRadius: '10px', width: 38, height: 38,
               transition: 'all 0.22s',
-              '&:hover': { background: C.blueL, transform: 'scale(1.08)' },
+              '&:hover': { background: darkUI ? '#212F4C' : C.blueL, transform: 'scale(1.08)' },
             }}>
               {drawerOpen ? <ChevronLeft /> : <MenuIcon />}
             </IconButton>
@@ -343,10 +350,10 @@ export default function DashboardLayout() {
               <NotificationSystem />
               
               <IconButton sx={{
-                background: C.blueL, color: '#8A9BB0', borderRadius: '10px',
+                background: darkUI ? '#212F4C' : C.blueL, color: darkUI ? '#94A6C2' : '#8A9BB0', borderRadius: '10px',
                 width: 44, height: 44,
                 transition: 'all 0.22s',
-                '&:hover': { background: '#D6EEFF', color: C.blue, transform: 'translateY(-2px)', boxShadow: `0 4px 14px ${C.blue}20` },
+                '&:hover': { background: darkUI ? '#26365A' : '#D6EEFF', color: C.blue, transform: 'translateY(-2px)', boxShadow: `0 4px 14px ${C.blue}20` },
               }}>
                 <Assessment sx={{ fontSize: 22 }} />
               </IconButton>
@@ -357,22 +364,23 @@ export default function DashboardLayout() {
                 sx={{
                   display: 'flex', alignItems: 'center', gap: 1.4,
                   px: 2, py: 0.9, borderRadius: '14px',
-                  border: `1.5px solid ${C.blueL}`, background: '#fff',
+                  border: `1.5px solid ${darkUI ? '#2A3A57' : C.blueL}`,
+                  background: darkUI ? '#1B2740' : '#fff',
                   cursor: 'pointer', transition: 'all 0.25s ease',
-                  '&:hover': { background: C.blueL, borderColor: `${C.blue}44`, transform: 'translateY(-1px)' },
+                  '&:hover': { background: darkUI ? '#212F4C' : C.blueL, borderColor: `${C.blue}44`, transform: 'translateY(-1px)' },
                 }}
               >
                 <Box sx={{
                   width: 40, height: 40, borderRadius: '8px',
-                  background: C.blueL,
+                  background: darkUI ? '#212F4C' : C.blueL,
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   fontSize: '1.3rem',
                 }}>{roleEmojis[userRole]}</Box>
                 <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
-                  <Typography sx={{ fontWeight: 700, color: C.navy, fontSize: '0.9rem', lineHeight: 1.2 }}>
+                  <Typography sx={{ fontWeight: 700, color: darkUI ? '#E8EEF7' : C.navy, fontSize: '0.9rem', lineHeight: 1.2 }}>
                     {roleNames[userRole]}
                   </Typography>
-                  <Typography sx={{ color: '#B8C8D8', fontSize: '0.75rem' }}>Connecté</Typography>
+                  <Typography sx={{ color: darkUI ? '#94A6C2' : '#B8C8D8', fontSize: '0.75rem' }}>Connecté</Typography>
                 </Box>
               </Box>
             </Box>
@@ -437,7 +445,7 @@ export default function DashboardLayout() {
             pointerEvents: 'none',
           }} />
 
-          <Box sx={{ position: 'relative', zIndex: 1 }}>
+          <Box className="page-content" sx={{ position: 'relative', zIndex: 1 }}>
             <Outlet />
           </Box>
         </Box>

@@ -19,13 +19,15 @@
 }
 
 [data-theme="dark"] {
-  --bg-main:        #0F172A;
-  --bg-sidebar:     #0D1B2E;
-  --bg-card:        #1E293B;
-  --bg-hover:       #263148;
-  --text-primary:   #F1F5F9;
-  --text-secondary: #94A3B8;
-  --border:         #334155;
+  --bg-main:        #0E1726;
+  --bg-sidebar:     #0B1424;
+  --bg-card:        #16203A;
+  --bg-card2:       #1B2740;
+  --bg-hover:       #212F4C;
+  --text-primary:   #E8EEF7;
+  --text-secondary: #94A6C2;
+  --border:         #2A3A57;
+  color-scheme: dark;
 }
 
 body {
@@ -38,35 +40,91 @@ body {
   transition: var(--transition);
 }
 
-/* ── Dark mode overrides for dashboard shell ──────── */
+/* ════════════════════════════════════════════════════
+   DARK MODE — surcharges globales agressives
+   (l'app utilise beaucoup de couleurs codées en dur :
+    on force les surfaces/textes via !important)
+   ════════════════════════════════════════════════════ */
+[data-theme="dark"] body,
 [data-theme="dark"] .dashboard-main-content {
   background: var(--bg-main) !important;
+  color: var(--text-primary);
 }
 
-[data-theme="dark"] .MuiPaper-root,
-[data-theme="dark"] .MuiCard-root {
-  background: var(--bg-card) !important;
+/* Surfaces : cartes, papiers, menus, dialogs, popovers, accordéons
+   (on EXCLUT la sidebar/Drawer, l'AppBar et les Alertes) */
+[data-theme="dark"] .MuiCard-root,
+[data-theme="dark"] .MuiPaper-root:not(.MuiAlert-root):not(.MuiAppBar-root):not(.MuiDrawer-paper),
+[data-theme="dark"] .MuiPopover-paper,
+[data-theme="dark"] .MuiMenu-paper,
+[data-theme="dark"] .MuiDialog-paper,
+[data-theme="dark"] .MuiAccordion-root {
+  background-color: var(--bg-card) !important;
+  background-image: none !important;
   border-color: var(--border) !important;
   color: var(--text-primary) !important;
 }
 
-[data-theme="dark"] .MuiTableCell-root {
-  border-color: var(--border) !important;
+/* Texte lisible UNIQUEMENT à l'intérieur des surfaces assombries
+   (évite le texte clair sur les en-têtes restés blancs). Les puces/chips
+   gardent leur couleur (label = MuiChip-label, non ciblé). */
+[data-theme="dark"] .MuiCard-root .MuiTypography-root,
+[data-theme="dark"] .MuiDialog-paper .MuiTypography-root,
+[data-theme="dark"] .MuiMenu-paper .MuiTypography-root,
+[data-theme="dark"] .MuiCard-root .MuiTableCell-root,
+[data-theme="dark"] .MuiCard-root .MuiListItemText-primary {
   color: var(--text-primary) !important;
 }
 
-[data-theme="dark"] .MuiInputBase-root {
-  background: #263148 !important;
+/* En-tête de page (1er panneau blanc codé en dur, premier enfant du contenu) */
+[data-theme="dark"] .page-content > .MuiBox-root > .MuiBox-root:first-of-type {
+  background-color: var(--bg-card) !important;
+  border-color: var(--border) !important;
+}
+[data-theme="dark"] .page-content > .MuiBox-root > .MuiBox-root:first-of-type .MuiTypography-root {
   color: var(--text-primary) !important;
 }
 
-[data-theme="dark"] .MuiOutlinedInput-notchedOutline {
+/* Panneaux d'info tintés (boîtes codées en dur enveloppant une liste,
+   ex. « Matières nécessitant des efforts », « Points forts »…) →
+   fond sombre pour rester lisibles. :has() = navigateurs modernes. */
+[data-theme="dark"] .page-content .MuiBox-root:has(> ul),
+[data-theme="dark"] .page-content .MuiBox-root:has(> ol) {
+  background: var(--bg-card2) !important;
+  background-image: none !important;
   border-color: var(--border) !important;
 }
-
-[data-theme="dark"] .MuiMenuItem-root:hover {
-  background: var(--bg-hover) !important;
+[data-theme="dark"] .page-content .MuiBox-root:has(> ul) *,
+[data-theme="dark"] .page-content .MuiBox-root:has(> ol) * {
+  color: var(--text-primary) !important;
 }
+
+/* Tableaux */
+[data-theme="dark"] .MuiTableCell-root { border-color: var(--border) !important; color: var(--text-primary) !important; }
+[data-theme="dark"] .MuiTableCell-head { background: var(--bg-card2) !important; }
+[data-theme="dark"] .MuiTableRow-root:hover { background: var(--bg-hover) !important; }
+
+/* Champs de saisie */
+[data-theme="dark"] .MuiInputBase-root { background: var(--bg-card2) !important; color: var(--text-primary) !important; }
+[data-theme="dark"] .MuiInputBase-input { color: var(--text-primary) !important; }
+[data-theme="dark"] .MuiInputLabel-root { color: var(--text-secondary) !important; }
+[data-theme="dark"] .MuiOutlinedInput-notchedOutline { border-color: var(--border) !important; }
+[data-theme="dark"] .MuiSvgIcon-root { color: inherit; }
+
+/* Menus / listes */
+[data-theme="dark"] .MuiMenuItem-root:hover,
+[data-theme="dark"] .MuiListItemButton-root:hover { background: var(--bg-hover) !important; }
+[data-theme="dark"] .MuiDivider-root { border-color: var(--border) !important; }
+
+/* Champs natifs (date, etc.) lisibles */
+[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.8); }
+
+/* Sélection de texte */
+[data-theme="dark"] ::selection { background: rgba(77,159,255,0.35); }
+
+/* Scrollbar sombre */
+[data-theme="dark"] ::-webkit-scrollbar-track { background: #0B1424; }
+[data-theme="dark"] ::-webkit-scrollbar-thumb { background: linear-gradient(135deg,#2A3A57 0%,#1A6FD4 100%); }
 
 code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;

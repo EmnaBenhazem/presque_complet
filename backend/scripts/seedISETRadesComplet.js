@@ -257,18 +257,17 @@ async function seed() {
       console.log(`  + Enseignant créé: id=${idEns}`);
     }
 
-    // Lier l'enseignant aux spécialités
+    // Lier l'enseignant aux matières de ses spécialités
+    // (enseignant_matiere référence désormais id_matiere)
     for (const sp of [sp1, sp2]) {
-      const link = await client.query(
-        `SELECT 1 FROM enseignant_matiere WHERE numero_utilisateur = $1 AND id_specialite = $2`,
+      const res = await client.query(
+        `INSERT INTO enseignant_matiere (numero_utilisateur, id_matiere)
+         SELECT $1, id_matiere FROM matiere WHERE id_specialite = $2
+         ON CONFLICT (numero_utilisateur, id_matiere) DO NOTHING`,
         [idEns, sp]
       );
-      if (link.rows.length === 0) {
-        await client.query(
-          `INSERT INTO enseignant_matiere (numero_utilisateur, id_specialite) VALUES ($1, $2)`,
-          [idEns, sp]
-        );
-        console.log(`  + Lien enseignant-spécialité ${sp} créé`);
+      if (res.rowCount > 0) {
+        console.log(`  + ${res.rowCount} matière(s) de la spécialité ${sp} liée(s)`);
       }
     }
 

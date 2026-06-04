@@ -89,16 +89,17 @@ async function ensureAffectation(client, numeroUtilisateur, idDept) {
 }
 
 async function ensureEnseignantMatiere(client, numeroUtilisateur, idSpecialite) {
-  const exists = await client.query(
-    `SELECT 1 FROM enseignant_matiere WHERE numero_utilisateur = $1 AND id_specialite = $2`,
+  // enseignant_matiere lie l'enseignant à des MATIÈRES : on rattache donc
+  // l'enseignant à toutes les matières de la spécialité visée.
+  const res = await client.query(
+    `INSERT INTO enseignant_matiere (numero_utilisateur, id_matiere)
+     SELECT $1, id_matiere FROM matiere WHERE id_specialite = $2
+     ON CONFLICT (numero_utilisateur, id_matiere) DO NOTHING`,
     [numeroUtilisateur, idSpecialite]
   );
-  if (exists.rows.length > 0) return;
-  await client.query(
-    `INSERT INTO enseignant_matiere (numero_utilisateur, id_specialite) VALUES ($1, $2)`,
-    [numeroUtilisateur, idSpecialite]
-  );
-  console.log(`    ↳ Lien enseignant_matiere spécialité ${idSpecialite} créé`);
+  if (res.rowCount > 0) {
+    console.log(`    ↳ ${res.rowCount} matière(s) de la spécialité ${idSpecialite} liée(s)`);
+  }
 }
 
 async function seed() {
@@ -173,9 +174,10 @@ async function seed() {
     console.log(`  Total enseignants actifs dans affectation: ${total.rows[0].nb}`);
 
     const perSpec = await client.query(
-      `SELECT s.nom_specialite, COUNT(em.numero_utilisateur) AS nb_ens
+      `SELECT s.nom_specialite, COUNT(DISTINCT em.numero_utilisateur) AS nb_ens
        FROM specialite s
-       LEFT JOIN enseignant_matiere em ON em.id_specialite = s.id_specialite
+       LEFT JOIN matiere m ON m.id_specialite = s.id_specialite
+       LEFT JOIN enseignant_matiere em ON em.id_matiere = m.id_matiere
        WHERE s.id_specialite IN (306, 307, 308, 309, 310, 1053, 1054)
        GROUP BY s.nom_specialite ORDER BY s.nom_specialite`
     );

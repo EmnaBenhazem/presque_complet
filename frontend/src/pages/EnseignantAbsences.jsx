@@ -9,7 +9,9 @@ import {
 import {
   EventNote, CheckCircle, ExpandMore, ExpandLess,
   DeleteOutline, Groups, ArrowBack, HowToReg, PersonOff,
+  FactCheck, AttachFile, Visibility, Check, Block,
 } from '@mui/icons-material';
+import { Badge } from '@mui/material';
 import api from '../services/api';
 
 const C = {
@@ -54,6 +56,42 @@ export default function EnseignantAbsences() {
   const [historiqueLoading,    setHistoriqueLoading]    = useState(false);
   const [expandedStudent,      setExpandedStudent]      = useState(null);
 
+  // Tab 2 — demandes de justification en attente
+  const [justifications, setJustifications] = useState([]);
+  const [justifLoading, setJustifLoading]   = useState(false);
+  const [processingId, setProcessingId]     = useState(null);
+
+  const loadJustifications = useCallback(async () => {
+    setJustifLoading(true);
+    try {
+      const r = await api.get('/enseignant/dashboard/absences/justifications');
+      setJustifications(r.data.data || []);
+    } catch (e) { console.error(e); }
+    finally { setJustifLoading(false); }
+  }, []);
+
+  const handleValiderJustif = async (idAbsence, accept) => {
+    setProcessingId(idAbsence);
+    try {
+      await api.patch(`/enseignant/dashboard/absences/${idAbsence}/justifier`, { justifiee: accept });
+      setJustifications(prev => prev.filter(j => j.id_absence !== idAbsence));
+    } catch (e) { console.error(e); }
+    finally { setProcessingId(null); }
+  };
+
+  const viewJustificatif = (dataUrl) => {
+    try {
+      const [meta, b64] = dataUrl.split(',');
+      const mime = (meta.match(/:(.*?);/) || [])[1] || 'application/octet-stream';
+      const bin = atob(b64);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([arr], { type: mime }));
+      window.open(url, '_blank');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) { console.error(e); }
+  };
+
   const loadHistorique = useCallback(async (idSpecialite) => {
     if (!idSpecialite) return;
     setHistoriqueLoading(true);
@@ -79,7 +117,8 @@ export default function EnseignantAbsences() {
         }
       })
       .catch(console.error);
-  }, [loadHistorique]);
+    loadJustifications();
+  }, [loadHistorique, loadJustifications]);
 
   // Matières filtrées par spécialité
   const matieresFiltrees = absForm.id_specialite
@@ -268,6 +307,13 @@ export default function EnseignantAbsences() {
             }}>
             <Tab icon={<EventNote sx={{ fontSize: 19 }} />} iconPosition="start" label="Marquer une absence" />
             <Tab icon={<Groups sx={{ fontSize: 19 }} />} iconPosition="start" label="Mes classes" />
+            <Tab iconPosition="start" label="Demandes de justification"
+              icon={
+                <Badge badgeContent={justifications.length} color="error"
+                  sx={{ '& .MuiBadge-badge': { fontSize: '0.6rem', height: 16, minWidth: 16 } }}>
+                  <FactCheck sx={{ fontSize: 19 }} />
+                </Badge>
+              } />
           </Tabs>
         </Box>
 
@@ -710,6 +756,84 @@ export default function EnseignantAbsences() {
                       </Box>
                     );
                   })}
+                </Box>
+              )}
+            </Box>
+          )}
+
+          {/* ══ TAB 2 — Demandes de justification ══ */}
+          {tab === 2 && (
+            <Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2.5, flexWrap: 'wrap', gap: 1 }}>
+                <Typography sx={{ fontWeight: 800, color: C.primary, fontSize: '0.95rem' }}>
+                  Demandes en attente de validation
+                </Typography>
+                <Chip label={`${justifications.length} en attente`} size="small"
+                  sx={{ fontWeight: 700, background: '#FEF3C7', color: '#92400E' }} />
+              </Box>
+
+              {justifLoading ? (
+                <Box sx={{ py: 6, textAlign: 'center' }}><CircularProgress sx={{ color: C.warning }} /></Box>
+              ) : justifications.length === 0 ? (
+                <Box sx={{ py: 8, textAlign: 'center' }}>
+                  <Typography sx={{ fontSize: '3rem', mb: 1 }}>✅</Typography>
+                  <Typography sx={{ fontWeight: 700, color: '#374151' }}>Aucune demande en attente</Typography>
+                  <Typography sx={{ color: '#9CA3AF', fontSize: '0.88rem', mt: 0.5 }}>
+                    Les demandes de justification de vos étudiants apparaîtront ici.
+                  </Typography>
+                </Box>
+              ) : (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                  {justifications.map(j => (
+                    <Box key={j.id_absence} sx={{
+                      display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap',
+                      p: 2, borderRadius: '12px', border: '1px solid #FDE68A', background: '#FFFBEB',
+                    }}>
+                      <Avatar sx={{ width: 42, height: 42, fontSize: '0.85rem', fontWeight: 700, background: '#FEF3C7', color: '#92400E' }}>
+                        {(j.etudiant || '?').split(' ').map(p => p[0]).slice(0, 2).join('')}
+                      </Avatar>
+                      <Box sx={{ flex: 1, minWidth: 200 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                          <Typography sx={{ fontWeight: 700, fontSize: '0.92rem', color: C.primary }}>{j.etudiant}</Typography>
+                          {j.groupe && <Chip label={j.groupe} size="small" sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700, background: '#EDE9FE', color: C.purple }} />}
+                          <Chip label={j.matiere} size="small" sx={{ height: 20, fontSize: '0.68rem', fontWeight: 700, background: '#EFF6FF', color: C.primary }} />
+                        </Box>
+                        <Typography sx={{ fontSize: '0.78rem', color: '#6B7280', mt: 0.3 }}>
+                          {new Date(j.date_absence).toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'long' })} · {j.type_seance}
+                          {j.numero_etudiant ? ` · ${j.numero_etudiant}` : ''}
+                        </Typography>
+                        <Typography sx={{ fontSize: '0.82rem', color: '#374151', mt: 0.5 }}>
+                          <b>Motif :</b> {j.motif || '—'}
+                        </Typography>
+                      </Box>
+
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                        {j.justificatif ? (
+                          <Button size="small" variant="outlined" startIcon={<Visibility sx={{ fontSize: '16px !important' }} />}
+                            onClick={() => viewJustificatif(j.justificatif)}
+                            sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '8px', fontSize: '0.74rem',
+                              borderColor: `${C.secondary}60`, color: C.secondary, '&:hover': { background: `${C.secondary}10`, borderColor: C.secondary } }}>
+                            Justificatif
+                          </Button>
+                        ) : (
+                          <Chip icon={<AttachFile sx={{ fontSize: '14px !important' }} />} label="Sans pièce" size="small"
+                            sx={{ fontWeight: 600, fontSize: '0.7rem', background: '#F3F4F6', color: '#9CA3AF' }} />
+                        )}
+                        <Button size="small" variant="contained" disabled={processingId === j.id_absence}
+                          startIcon={processingId === j.id_absence ? <CircularProgress size={14} color="inherit" /> : <Check sx={{ fontSize: '16px !important' }} />}
+                          onClick={() => handleValiderJustif(j.id_absence, true)}
+                          sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '8px', fontSize: '0.74rem', background: C.success, '&:hover': { background: '#059669' } }}>
+                          Valider
+                        </Button>
+                        <Button size="small" variant="outlined" disabled={processingId === j.id_absence}
+                          startIcon={<Block sx={{ fontSize: '16px !important' }} />}
+                          onClick={() => handleValiderJustif(j.id_absence, false)}
+                          sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '8px', fontSize: '0.74rem', borderColor: `${C.danger}60`, color: C.danger, '&:hover': { background: `${C.danger}10`, borderColor: C.danger } }}>
+                          Refuser
+                        </Button>
+                      </Box>
+                    </Box>
+                  ))}
                 </Box>
               )}
             </Box>

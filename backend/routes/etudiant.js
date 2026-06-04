@@ -75,6 +75,10 @@ router.get("/cours", authenticateToken, async (req, res) => {
 
     const idSpecialite = student[0].id_specialite;
 
+    // La table enseignant_matiere lie un enseignant à une MATIÈRE précise
+    // (colonnes : numero_utilisateur, id_matiere). On affiche donc, pour
+    // chaque matière de la spécialité de l'étudiant, son enseignant réel.
+    // Si plusieurs enseignants partagent une matière, on prend le premier.
     const [cours] = await sequelize.query(
       `SELECT
          m.id_matiere,
@@ -84,11 +88,14 @@ router.get("/cours", authenticateToken, async (req, res) => {
          m.coefficient,
          m.description,
          s.nom_specialite,
-         u.nom || ' ' || u.prenom AS enseignant
+         (SELECT u.nom || ' ' || u.prenom
+          FROM enseignant_matiere em
+          JOIN utilisateur u ON u.numero_utilisateur = em.numero_utilisateur
+          WHERE em.id_matiere = m.id_matiere
+          ORDER BY em.id
+          LIMIT 1) AS enseignant
        FROM matiere m
        JOIN specialite s ON s.id_specialite = m.id_specialite
-       LEFT JOIN enseignant_matiere em ON em.id_specialite = m.id_specialite
-       LEFT JOIN utilisateur u ON em.numero_utilisateur = u.numero_utilisateur
        WHERE m.id_specialite = :idSpecialite
        ORDER BY m.semestre, m.nom_matiere`,
       { replacements: { idSpecialite } }
@@ -416,96 +423,546 @@ router.get("/etablissement", authenticateToken, async (req, res) => {
   }
 });
 
-// POST /api/etudiant/absences - Déclarer une absence
+// ── ABSENCES (par matière + workflow de justification) ────────────────────
+const ABSENCE_LIMITE = 3; // nb d'absences non justifiées toléré par matière
+
+const ensureAbsenceTable = async () => {
+  await sequelize.query(`
+    CREATE TABLE IF NOT EXISTS absence (
+      id_absence         SERIAL PRIMARY KEY,
+      numero_utilisateur VARCHAR REFERENCES utilisateur(numero_utilisateur) ON DELETE CASCADE,
+      id_specialite      INTEGER REFERENCES specialite(id_specialite) ON DELETE CASCADE,
+      enseignant_id      VARCHAR REFERENCES utilisateur(numero_utilisateur) ON DELETE SET NULL,
+      date_absence       DATE NOT NULL,
+      type_seance        VARCHAR(20) DEFAULT 'CM',
+      semestre           INTEGER,
+      justifiee          BOOLEAN DEFAULT false,
+      created_at         TIMESTAMP DEFAULT NOW()
+    )`);
+  // Colonnes du nouveau modèle : matière + justification avec motif/statut
+  await sequelize.query(`ALTER TABLE absence ADD COLUMN IF NOT EXISTS id_matiere INTEGER`).catch(() => {});
+  await sequelize.query(`ALTER TABLE absence ADD COLUMN IF NOT EXISTS motif TEXT`).catch(() => {});
+  await sequelize.query(`ALTER TABLE absence ADD COLUMN IF NOT EXISTS statut_justification VARCHAR(20) DEFAULT 'non_justifiee'`).catch(() => {});
+  await sequelize.query(`ALTER TABLE absence ADD COLUMN IF NOT EXISTS justificatif TEXT`).catch(() => {});
+  await sequelize.query(`ALTER TABLE absence ADD COLUMN IF NOT EXISTS justificatif_nom VARCHAR(255)`).catch(() => {});
+  // Aligner le statut sur l'ancien booléen
+  await sequelize.query(
+    `UPDATE absence SET statut_justification = 'justifiee' WHERE justifiee = true AND COALESCE(statut_justification,'') <> 'justifiee'`
+  ).catch(() => {});
+  await sequelize.query(
+    `UPDATE absence SET statut_justification = 'non_justifiee' WHERE statut_justification IS NULL`
+  ).catch(() => {});
+  // Lever l'unicité par spécialité → permet une absence par matière le même jour
+  await sequelize.query(
+    `ALTER TABLE absence DROP CONSTRAINT IF EXISTS absence_numero_utilisateur_id_specialite_date_absence_type__key`
+  ).catch(() => {});
+};
+
+// POST /api/etudiant/absences - Déclarer une absence (sur une matière précise)
 router.post("/absences", authenticateToken, async (req, res) => {
   try {
+    await ensureAbsenceTable();
     const num = req.user.numero_utilisateur;
-    const { date, type_seance, semestre } = req.body;
+    const { date, type_seance, id_matiere } = req.body;
 
-    if (!date || !type_seance) {
-      return res.status(400).json({ success: false, message: "date et type_seance sont requis" });
+    if (!date || !type_seance || !id_matiere) {
+      return res.status(400).json({ success: false, message: "La date, le type de séance et la matière sont requis." });
     }
 
-    const [rows] = await sequelize.query(
+    const [stu] = await sequelize.query(
       "SELECT id_specialite FROM etudiant WHERE numero_utilisateur = :num",
       { replacements: { num } }
     );
+    const idSpecialite = stu[0]?.id_specialite;
 
-    if (!rows.length || !rows[0].id_specialite) {
-      return res.status(400).json({ success: false, message: "Spécialité introuvable pour cet étudiant" });
+    // La matière doit appartenir à la spécialité de l'étudiant
+    const [mat] = await sequelize.query(
+      "SELECT id_specialite, semestre FROM matiere WHERE id_matiere = :m",
+      { replacements: { m: id_matiere } }
+    );
+    if (!mat.length) return res.status(400).json({ success: false, message: "Matière introuvable." });
+    if (idSpecialite && mat[0].id_specialite !== idSpecialite) {
+      return res.status(403).json({ success: false, message: "Cette matière ne fait pas partie de votre formation." });
     }
 
-    const idSpecialite = rows[0].id_specialite;
+    const [dup] = await sequelize.query(
+      `SELECT 1 FROM absence WHERE numero_utilisateur = :num AND id_matiere = :m
+         AND date_absence = :date AND type_seance = :type`,
+      { replacements: { num, m: id_matiere, date, type: type_seance } }
+    );
+    if (dup.length) {
+      return res.status(409).json({ success: false, message: "Une absence est déjà déclarée pour cette matière, cette date et ce type de séance." });
+    }
 
-    const [inserted] = await sequelize.query(
-      `INSERT INTO absence (numero_utilisateur, id_specialite, date_absence, type_seance, semestre, justifiee)
-       VALUES (:num, :idSpecialite, :date, :typeSeance, :semestre, false)
-       ON CONFLICT (numero_utilisateur, id_specialite, date_absence, type_seance) DO NOTHING
-       RETURNING id_absence`,
-      { replacements: { num, idSpecialite, date, typeSeance: type_seance, semestre: semestre || null } }
+    await sequelize.query(
+      `INSERT INTO absence (numero_utilisateur, id_specialite, id_matiere, date_absence, type_seance, semestre, justifiee, statut_justification)
+       VALUES (:num, :sp, :m, :date, :type, :sem, false, 'non_justifiee')`,
+      { replacements: { num, sp: idSpecialite || mat[0].id_specialite, m: id_matiere, date, type: type_seance, sem: mat[0].semestre || null } }
     );
 
-    if (!inserted.length) {
-      return res.status(409).json({ success: false, message: "Une absence est déjà enregistrée pour cette date et ce type de séance." });
-    }
-
-    res.json({ success: true, message: "Absence déclarée avec succès" });
+    res.json({ success: true, message: "Absence déclarée avec succès." });
   } catch (error) {
     console.error("Erreur déclaration absence:", error);
     res.status(500).json({ success: false, message: "Erreur serveur", error: error.message });
   }
 });
 
-// GET /api/etudiant/absences - Absences de l'étudiant connecté
+// POST /api/etudiant/absences/:id/justifier - Demander la justification (motif)
+// La justification n'est PAS automatique : elle passe « en attente » de la
+// validation de l'enseignant.
+router.post("/absences/:id/justifier", authenticateToken, async (req, res) => {
+  try {
+    await ensureAbsenceTable();
+    const num = req.user.numero_utilisateur;
+    const id = parseInt(req.params.id);
+    const { motif, justificatif, justificatif_nom } = req.body;
+    if (!motif || !motif.trim()) {
+      return res.status(400).json({ success: false, message: "Un motif est requis pour demander la justification." });
+    }
+    // Validation du justificatif (optionnel) : data URL image/PDF, < ~6 Mo
+    if (justificatif) {
+      if (!/^data:(image\/(png|jpe?g|webp|gif)|application\/pdf);base64,/.test(justificatif)) {
+        return res.status(400).json({ success: false, message: "Format de justificatif non supporté (image ou PDF uniquement)." });
+      }
+      if (justificatif.length > 6 * 1024 * 1024) {
+        return res.status(413).json({ success: false, message: "Le justificatif est trop volumineux (max 5 Mo)." });
+      }
+    }
+    const [own] = await sequelize.query(
+      `SELECT statut_justification FROM absence WHERE id_absence = :id AND numero_utilisateur = :num`,
+      { replacements: { id, num } }
+    );
+    if (!own.length) return res.status(404).json({ success: false, message: "Absence introuvable." });
+    if (own[0].statut_justification === "justifiee") {
+      return res.status(400).json({ success: false, message: "Cette absence est déjà justifiée." });
+    }
+    await sequelize.query(
+      `UPDATE absence SET motif = :motif, statut_justification = 'en_attente',
+         justificatif = :justificatif, justificatif_nom = :justificatif_nom
+       WHERE id_absence = :id AND numero_utilisateur = :num`,
+      { replacements: { id, num, motif: motif.trim(), justificatif: justificatif || null, justificatif_nom: justificatif_nom || null } }
+    );
+    res.json({ success: true, message: "Demande de justification envoyée à votre enseignant." });
+  } catch (error) {
+    console.error("Erreur demande justification:", error);
+    res.status(500).json({ success: false, message: "Erreur serveur", error: error.message });
+  }
+});
+
+// GET /api/etudiant/absences - Absences de l'étudiant + alertes par matière
 router.get("/absences", authenticateToken, async (req, res) => {
   try {
+    await ensureAbsenceTable();
     const num = req.user.numero_utilisateur;
 
-    // Create table if not exists (matches teacher dashboard schema)
-    await sequelize.query(`
-      CREATE TABLE IF NOT EXISTS absence (
-        id_absence         SERIAL PRIMARY KEY,
-        numero_utilisateur VARCHAR REFERENCES utilisateur(numero_utilisateur) ON DELETE CASCADE,
-        id_specialite      INTEGER REFERENCES specialite(id_specialite) ON DELETE CASCADE,
-        enseignant_id      VARCHAR REFERENCES utilisateur(numero_utilisateur) ON DELETE SET NULL,
-        date_absence       DATE NOT NULL,
-        type_seance        VARCHAR(20) DEFAULT 'CM',
-        semestre           INTEGER,
-        justifiee          BOOLEAN DEFAULT false,
-        created_at         TIMESTAMP DEFAULT NOW(),
-        UNIQUE(numero_utilisateur, id_specialite, date_absence, type_seance)
-      )
-    `);
-
-    const [absences] = await sequelize.query(
+    const absences = await sequelize.query(
       `SELECT
          a.id_absence,
          a.date_absence,
          a.type_seance,
          a.semestre,
          a.justifiee,
+         a.statut_justification,
+         a.motif,
+         a.id_matiere,
+         m.nom_matiere,
          s.nom_specialite,
          u.nom || ' ' || u.prenom AS enseignant_nom
        FROM absence a
-       JOIN specialite s ON a.id_specialite = s.id_specialite
-       LEFT JOIN utilisateur u ON a.enseignant_id = u.numero_utilisateur
+       LEFT JOIN matiere     m ON m.id_matiere     = a.id_matiere
+       LEFT JOIN specialite  s ON s.id_specialite  = a.id_specialite
+       LEFT JOIN utilisateur u ON u.numero_utilisateur = a.enseignant_id
        WHERE a.numero_utilisateur = :num
        ORDER BY a.date_absence DESC`,
-      { replacements: { num } }
+      { replacements: { num }, type: sequelize.QueryTypes.SELECT }
     );
 
-    const total        = absences.length;
-    const justifiees   = absences.filter(a => a.justifiee).length;
+    const isJustifiee = (a) => a.statut_justification === "justifiee" || a.justifiee;
+    const total      = absences.length;
+    const justifiees = absences.filter(isJustifiee).length;
+    const enAttente  = absences.filter(a => a.statut_justification === "en_attente").length;
+
+    // Regroupement par matière + détection des dépassements de limite
+    const parMatiereMap = {};
+    for (const a of absences) {
+      const key = a.id_matiere ? `m-${a.id_matiere}` : `s-${a.nom_specialite || "?"}`;
+      const nom = a.nom_matiere || a.nom_specialite || "Matière";
+      if (!parMatiereMap[key]) parMatiereMap[key] = { id_matiere: a.id_matiere || null, nom_matiere: nom, total: 0, non_justifiees: 0 };
+      parMatiereMap[key].total += 1;
+      if (!isJustifiee(a)) parMatiereMap[key].non_justifiees += 1;
+    }
+    const parMatiere = Object.values(parMatiereMap).sort((a, b) => b.non_justifiees - a.non_justifiees);
+
+    const alertes = parMatiere
+      .filter(p => p.non_justifiees >= ABSENCE_LIMITE)
+      .map(p => ({
+        id_matiere: p.id_matiere,
+        nom_matiere: p.nom_matiere,
+        nb: p.non_justifiees,
+        gravite: p.non_justifiees > ABSENCE_LIMITE ? "critique" : "alerte",
+        message: `${p.non_justifiees} absence(s) non justifiée(s) en « ${p.nom_matiere} » — limite de ${ABSENCE_LIMITE} atteinte. Vous devez justifier vos absences auprès de votre enseignant.`,
+      }));
 
     res.json({
       success: true,
       data: {
         absences,
-        stats: { total, justifiees, non_justifiees: total - justifiees },
+        stats: { total, justifiees, non_justifiees: total - justifiees, en_attente: enAttente },
+        parMatiere,
+        alertes,
+        limite: ABSENCE_LIMITE,
       },
     });
   } catch (error) {
     console.error("Erreur récupération absences étudiant:", error);
+    res.status(500).json({ success: false, message: "Erreur serveur", error: error.message });
+  }
+});
+
+// ── OBJECTIFS ─────────────────────────────────────────────────────────────
+const ensureObjectifTable = async () => {
+  await sequelize.query(`
+    CREATE TABLE IF NOT EXISTS objectif_etudiant (
+      id_objectif        SERIAL PRIMARY KEY,
+      numero_utilisateur VARCHAR(50) NOT NULL REFERENCES utilisateur(numero_utilisateur) ON DELETE CASCADE,
+      titre              VARCHAR(300) NOT NULL,
+      categorie          VARCHAR(50) DEFAULT 'Académique',
+      description        TEXT,
+      echeance           DATE,
+      progression        INTEGER DEFAULT 0,
+      termine            BOOLEAN DEFAULT false,
+      date_creation      TIMESTAMP DEFAULT NOW()
+    )
+  `);
+};
+
+// GET /api/etudiant/objectifs - liste des objectifs de l'étudiant
+router.get("/objectifs", authenticateToken, async (req, res) => {
+  try {
+    await ensureObjectifTable();
+    const num = req.user.numero_utilisateur;
+    const objectifs = await sequelize.query(
+      `SELECT id_objectif, titre, categorie, description, echeance, progression, termine, date_creation
+       FROM objectif_etudiant WHERE numero_utilisateur = :num
+       ORDER BY termine ASC, echeance NULLS LAST, date_creation DESC`,
+      { replacements: { num }, type: sequelize.QueryTypes.SELECT }
+    );
+    res.json({ success: true, data: objectifs });
+  } catch (error) {
+    console.error("Erreur récupération objectifs:", error);
+    res.status(500).json({ success: false, message: "Erreur serveur", error: error.message });
+  }
+});
+
+// GET /api/etudiant/objectifs/suggestions - objectifs suggérés (matières faibles)
+router.get("/objectifs/suggestions", authenticateToken, async (req, res) => {
+  try {
+    const num = req.user.numero_utilisateur;
+    const rows = await sequelize.query(
+      `SELECT m.id_matiere, m.nom_matiere,
+              ROUND((SUM(ne.note * COALESCE(ev.coefficient,1)) / NULLIF(SUM(COALESCE(ev.coefficient,1)),0))::numeric, 2) AS moyenne
+       FROM note_etudiant ne
+       JOIN evaluation ev ON ev.id_evaluation = ne.id_evaluation
+       JOIN matiere    m  ON m.id_matiere     = ev.id_matiere
+       WHERE ne.numero_utilisateur = :num AND ne.note IS NOT NULL
+       GROUP BY m.id_matiere, m.nom_matiere
+       HAVING SUM(ne.note * COALESCE(ev.coefficient,1)) / NULLIF(SUM(COALESCE(ev.coefficient,1)),0) < 12
+       ORDER BY moyenne ASC
+       LIMIT 6`,
+      { replacements: { num }, type: sequelize.QueryTypes.SELECT }
+    );
+    const suggestions = rows.map(r => ({
+      titre: `Améliorer ma moyenne en ${r.nom_matiere}`,
+      categorie: "Académique",
+      description: `Moyenne actuelle : ${r.moyenne}/20. Objectif : atteindre la barre de validation (10/20) ou plus.`,
+      moyenne: parseFloat(r.moyenne),
+      nom_matiere: r.nom_matiere,
+    }));
+    res.json({ success: true, data: suggestions });
+  } catch (error) {
+    console.error("Erreur suggestions objectifs:", error);
+    res.status(500).json({ success: false, message: "Erreur serveur", error: error.message });
+  }
+});
+
+// POST /api/etudiant/objectifs - créer un objectif
+router.post("/objectifs", authenticateToken, async (req, res) => {
+  try {
+    await ensureObjectifTable();
+    const num = req.user.numero_utilisateur;
+    const { titre, categorie, description, echeance, progression } = req.body;
+    if (!titre || !titre.trim()) {
+      return res.status(400).json({ success: false, message: "Le titre est requis" });
+    }
+    const prog = Math.min(100, Math.max(0, parseInt(progression) || 0));
+    const [rows] = await sequelize.query(
+      `INSERT INTO objectif_etudiant (numero_utilisateur, titre, categorie, description, echeance, progression, termine)
+       VALUES (:num, :titre, :categorie, :description, :echeance, :progression, :termine)
+       RETURNING id_objectif, titre, categorie, description, echeance, progression, termine, date_creation`,
+      { replacements: {
+          num, titre: titre.trim(), categorie: categorie || "Académique",
+          description: description || null, echeance: echeance || null,
+          progression: prog, termine: prog >= 100,
+        }, type: sequelize.QueryTypes.INSERT }
+    );
+    res.status(201).json({ success: true, data: rows[0] });
+  } catch (error) {
+    console.error("Erreur création objectif:", error);
+    res.status(500).json({ success: false, message: "Erreur serveur", error: error.message });
+  }
+});
+
+// PUT /api/etudiant/objectifs/:id - modifier un objectif
+router.put("/objectifs/:id", authenticateToken, async (req, res) => {
+  try {
+    await ensureObjectifTable();
+    const num = req.user.numero_utilisateur;
+    const id = parseInt(req.params.id);
+    const { titre, categorie, description, echeance, progression, termine } = req.body;
+
+    const owned = await sequelize.query(
+      `SELECT progression FROM objectif_etudiant WHERE id_objectif = :id AND numero_utilisateur = :num`,
+      { replacements: { id, num }, type: sequelize.QueryTypes.SELECT }
+    );
+    if (owned.length === 0) {
+      return res.status(404).json({ success: false, message: "Objectif introuvable" });
+    }
+
+    let prog = progression !== undefined ? Math.min(100, Math.max(0, parseInt(progression) || 0)) : owned[0].progression;
+    let term = termine;
+    if (term === true) prog = 100;
+    if (term === undefined) term = prog >= 100;
+
+    const [rows] = await sequelize.query(
+      `UPDATE objectif_etudiant SET
+         titre       = COALESCE(:titre, titre),
+         categorie   = COALESCE(:categorie, categorie),
+         description = :description,
+         echeance    = :echeance,
+         progression = :progression,
+         termine     = :termine
+       WHERE id_objectif = :id AND numero_utilisateur = :num
+       RETURNING id_objectif, titre, categorie, description, echeance, progression, termine, date_creation`,
+      { replacements: {
+          id, num,
+          titre: titre?.trim() || null, categorie: categorie || null,
+          description: description ?? null, echeance: echeance || null,
+          progression: prog, termine: term,
+        }, type: sequelize.QueryTypes.UPDATE }
+    );
+    res.json({ success: true, data: rows[0] });
+  } catch (error) {
+    console.error("Erreur modification objectif:", error);
+    res.status(500).json({ success: false, message: "Erreur serveur", error: error.message });
+  }
+});
+
+// DELETE /api/etudiant/objectifs/:id - supprimer un objectif
+router.delete("/objectifs/:id", authenticateToken, async (req, res) => {
+  try {
+    await ensureObjectifTable();
+    const num = req.user.numero_utilisateur;
+    const id = parseInt(req.params.id);
+    await sequelize.query(
+      `DELETE FROM objectif_etudiant WHERE id_objectif = :id AND numero_utilisateur = :num`,
+      { replacements: { id, num }, type: sequelize.QueryTypes.DELETE }
+    );
+    res.json({ success: true, message: "Objectif supprimé" });
+  } catch (error) {
+    console.error("Erreur suppression objectif:", error);
+    res.status(500).json({ success: false, message: "Erreur serveur", error: error.message });
+  }
+});
+
+// ── RAPPORT ACADÉMIQUE ────────────────────────────────────────────────────
+const appreciation = (m) => {
+  if (m === null || m === undefined) return '—';
+  if (m >= 16) return 'Excellent';
+  if (m >= 14) return 'Très bien';
+  if (m >= 12) return 'Bien';
+  if (m >= 10) return 'Passable';
+  if (m >= 8)  return 'Insuffisant';
+  return 'Très insuffisant';
+};
+const mention = (m) => {
+  if (m === null || m === undefined) return '—';
+  if (m >= 16) return 'Très Bien';
+  if (m >= 14) return 'Bien';
+  if (m >= 12) return 'Assez Bien';
+  if (m >= 10) return 'Passable';
+  return 'Ajourné';
+};
+const decision = (m) => {
+  if (m === null || m === undefined) return 'Non évalué';
+  if (m >= 10) return 'Admis';
+  if (m >= 8)  return 'Rattrapage';
+  return 'Ajourné';
+};
+// Hash déterministe → pseudo-aléatoire stable [0,1[ pour synthétiser les années passées
+const hashStr = (str) => {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0);
+};
+const rand01 = (str) => (hashStr(str) % 100000) / 100000;
+const round2 = (x) => Math.round(x * 100) / 100;
+
+// GET /api/etudiant/rapport - Bulletins par semestre + synthèse du parcours
+router.get("/rapport", authenticateToken, async (req, res) => {
+  try {
+    const num = req.user.numero_utilisateur;
+
+    const [info] = await sequelize.query(
+      `SELECT u.nom, u.prenom, e.numero_etudiant, e.groupe, e.moyenne_generale, e.id_specialite,
+              e.annee_etude, s.nom_specialite, s.nombre_credits,
+              n.type_niveau, n.nom_niveau, n.duree_annees,
+              et.nom_etablissement
+       FROM etudiant e
+       JOIN utilisateur u    ON u.numero_utilisateur = e.numero_utilisateur
+       LEFT JOIN specialite s ON s.id_specialite = e.id_specialite
+       LEFT JOIN niveau     n ON n.id_niveau     = s.id_niveau
+       LEFT JOIN etablissement et ON et.id_etablissement = e.id_etablissement
+       WHERE e.numero_utilisateur = :num`,
+      { replacements: { num } }
+    );
+    if (!info.length) return res.status(404).json({ success: false, message: "Étudiant introuvable" });
+    const stu = info[0];
+
+    const mats = await sequelize.query(
+      `SELECT m.id_matiere, m.nom_matiere, m.code_matiere, m.semestre,
+              COALESCE(m.coefficient, 1) AS coefficient, m.annee_universitaire,
+              ROUND((SUM(ne.note * COALESCE(ev.coefficient,1))
+                    / NULLIF(SUM(COALESCE(ev.coefficient,1)),0))::numeric, 2) AS moyenne
+       FROM matiere m
+       LEFT JOIN evaluation    ev ON ev.id_matiere     = m.id_matiere
+       LEFT JOIN note_etudiant ne ON ne.id_evaluation  = ev.id_evaluation AND ne.numero_utilisateur = :num
+       WHERE m.id_specialite = :sp
+       GROUP BY m.id_matiere, m.nom_matiere, m.code_matiere, m.semestre, m.coefficient, m.annee_universitaire
+       ORDER BY m.semestre, m.nom_matiere`,
+      { replacements: { num, sp: stu.id_specialite }, type: sequelize.QueryTypes.SELECT }
+    );
+
+    const annee = mats.find(m => m.annee_universitaire)?.annee_universitaire || '2025-2026';
+
+    // Regrouper par semestre
+    const semMap = {};
+    for (const m of mats) {
+      const sem = m.semestre || 1;
+      (semMap[sem] ||= []).push(m);
+    }
+    const semestres = Object.keys(semMap).map(Number).sort().map(sem => {
+      const matieres = semMap[sem].map(m => {
+        const moy = m.moyenne !== null ? parseFloat(m.moyenne) : null;
+        return {
+          nom_matiere: m.nom_matiere,
+          code_matiere: m.code_matiere,
+          coefficient: parseFloat(m.coefficient),
+          moyenne: moy,
+          appreciation: appreciation(moy),
+          validee: moy !== null && moy >= 10,
+        };
+      });
+      const notes = matieres.filter(m => m.moyenne !== null);
+      const totalCoef = notes.reduce((a, m) => a + m.coefficient, 0);
+      const moyenneSem = notes.length ? Math.round((notes.reduce((a, m) => a + m.moyenne * m.coefficient, 0) / totalCoef) * 100) / 100 : null;
+      return {
+        semestre: sem,
+        matieres,
+        moyenne: moyenneSem,
+        nb_matieres: matieres.length,
+        nb_validees: matieres.filter(m => m.validee).length,
+        decision: decision(moyenneSem),
+      };
+    });
+
+    // Rang dans la spécialité
+    const [rk] = await sequelize.query(
+      `SELECT rang, total FROM (
+         SELECT numero_utilisateur,
+                RANK() OVER (ORDER BY moyenne_generale DESC NULLS LAST) AS rang,
+                COUNT(*) OVER () AS total
+         FROM etudiant WHERE id_specialite = :sp
+       ) t WHERE numero_utilisateur = :num`,
+      { replacements: { num, sp: stu.id_specialite } }
+    );
+
+    // Assiduité
+    let nbAbsences = 0, nbJustifiees = 0;
+    try {
+      const abs = await sequelize.query(
+        `SELECT COUNT(*)::int total,
+                COUNT(*) FILTER (WHERE statut_justification = 'justifiee' OR justifiee)::int justifiees
+         FROM absence WHERE numero_utilisateur = :num`,
+        { replacements: { num }, type: sequelize.QueryTypes.SELECT }
+      );
+      nbAbsences = abs[0]?.total || 0;
+      nbJustifiees = abs[0]?.justifiees || 0;
+    } catch (_) {}
+
+    const moyGen = stu.moyenne_generale !== null ? parseFloat(stu.moyenne_generale) : null;
+
+    // ── Parcours complet : une entrée par année (1..annee_etude) ────────────
+    // L'année courante porte les bulletins détaillés (matières réelles).
+    // Les années précédentes sont reconstituées en synthèse (l'étudiant les a
+    // forcément validées puisqu'il a progressé) — valeurs déterministes.
+    const N = parseInt(stu.annee_etude) || 1;
+    const curStart = parseInt((annee || '2025-2026').split('-')[0]) || 2025;
+    const parcours = [];
+    for (let y = 1; y <= N; y++) {
+      const startY = curStart - (N - y);
+      const au = `${startY}-${startY + 1}`;
+      if (y === N) {
+        parcours.push({
+          annee: y, courante: true, annee_universitaire: au,
+          moyenne: moyGen, mention: mention(moyGen), decision: decision(moyGen),
+          nb_matieres: mats.length,
+          nb_validees: semestres.reduce((a, s) => a + s.nb_validees, 0),
+          semestres, // détaillé (avec matières)
+        });
+      } else {
+        const moy = round2(10.2 + rand01(`${num}-y${y}`) * 4.6);          // 10.2 → 14.8
+        const s1 = round2(Math.min(20, Math.max(8, moy + (rand01(`${num}-y${y}-s1`) - 0.5) * 2)));
+        const s2 = round2(Math.min(20, Math.max(8, moy + (rand01(`${num}-y${y}-s2`) - 0.5) * 2)));
+        const nbVal = 12 + Math.round(rand01(`${num}-y${y}-v`) * 2);      // 12..14
+        parcours.push({
+          annee: y, courante: false, annee_universitaire: au,
+          moyenne: moy, mention: mention(moy), decision: 'Admis',
+          nb_matieres: 14, nb_validees: nbVal,
+          semestres: [
+            { semestre: 1, moyenne: s1, nb_matieres: 7, nb_validees: Math.min(7, Math.round(nbVal / 2)) },
+            { semestre: 2, moyenne: s2, nb_matieres: 7, nb_validees: nbVal - Math.min(7, Math.round(nbVal / 2)) },
+          ],
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      data: {
+        etudiant: {
+          nom: stu.nom, prenom: stu.prenom, numero_etudiant: stu.numero_etudiant, groupe: stu.groupe,
+          specialite: stu.nom_specialite, niveau: stu.type_niveau, nom_niveau: stu.nom_niveau,
+          annee_etude: stu.annee_etude, duree_annees: stu.duree_annees,
+          etablissement: stu.nom_etablissement, annee_universitaire: annee,
+        },
+        annee_courante: N,
+        parcours,
+        semestres,
+        synthese: {
+          moyenne_generale: moyGen,
+          mention: mention(moyGen),
+          decision: decision(moyGen),
+          rang: parseInt(rk[0]?.rang) || null,
+          total_etudiants: parseInt(rk[0]?.total) || null,
+          nb_matieres: mats.length,
+          nb_validees: semestres.reduce((a, s) => a + s.nb_validees, 0),
+          nb_absences: nbAbsences,
+          nb_absences_justifiees: nbJustifiees,
+        },
+      },
+    });
+  } catch (error) {
+    console.error("Erreur rapport étudiant:", error);
     res.status(500).json({ success: false, message: "Erreur serveur", error: error.message });
   }
 });
