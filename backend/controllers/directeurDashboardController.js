@@ -51,6 +51,10 @@ exports.getDashboardStats = async (req, res) => {
         (SELECT COUNT(DISTINCT ens.numero_utilisateur)
          FROM enseignant ens
          WHERE ens.id_etablissement_principal = $1) as total_enseignants,
+        (SELECT COUNT(DISTINCT ens.numero_utilisateur)
+         FROM enseignant ens
+         JOIN utilisateur u ON u.numero_utilisateur = ens.numero_utilisateur
+         WHERE ens.id_etablissement_principal = $1 AND u.statut = 'ACTIF') as total_enseignants_actifs,
         (SELECT COUNT(DISTINCT d.id_departement)
          FROM departement d
          WHERE d.id_etablissement = $1 AND (d.archived IS NULL OR d.archived = false)) as total_departements,

@@ -5,8 +5,17 @@ const Enseignant = require("../models/Enseignant");
 const { sequelize } = require("../models");
 const bcrypt = require("bcrypt");
 const emailService = require("../utils/emailService");
+const notificationService = require("../utils/notificationService");
 const matriculeGenerator = require("../utils/matriculeGenerator");
 const numeroUtilisateurGenerator = require("../utils/numeroUtilisateurGenerator");
+
+// Emojis par type d'acteur (utilisés comme icône de notification)
+const ROLE_EMOJI = {
+  etudiant: "🎓",
+  enseignant: "👨‍🏫",
+  directeur: "👔",
+  recteur: "🏛️",
+};
 
 // Soumettre une nouvelle demande d'accès
 exports.soumettreDemande = async (req, res) => {
@@ -93,19 +102,20 @@ exports.soumettreDemande = async (req, res) => {
 
     console.log("✅ Demande créée:", demande.id_demande);
 
-    // 🔔 Émettre une notification Socket.IO aux admins
-    if (global.io) {
-      global.io.to("ADMIN_MESRS").emit("nouvelle-demande", {
-        id: demande.id_demande,
-        type_acteur: demande.type_acteur,
-        nom: demande.nom,
-        prenom: demande.prenom,
-        cin: demande.cin,
-        email: demande.email,
-        date_demande: demande.date_demande,
-        message: `Nouvelle demande d'accès ${type_acteur}`,
+    // 🔔 Notifier les admins (persistée en base + temps réel)
+    try {
+      await notificationService.createNotification({
+        destinataire_role: "ADMIN_MESRS",
+        type: "nouvelle-demande",
+        titre: `Nouvelle demande d'accès ${type_acteur}`,
+        message: `${demande.nom} ${demande.prenom} (${demande.email})`,
+        lien: "/dashboard/admin/demandes-acces",
+        icone: ROLE_EMOJI[type_acteur] || "👤",
       });
-      console.log("🔔 Notification envoyée aux admins (room: ADMIN_MESRS)");
+      console.log("🔔 Notification admin créée (room: ADMIN_MESRS)");
+    } catch (notifError) {
+      console.error("⚠️ Erreur création notification admin:", notifError);
+      // La demande reste valide même si la notification échoue
     }
 
     res.status(201).json({
@@ -405,6 +415,22 @@ exports.accepterDemande = async (req, res) => {
     }
 
     console.log("✅ Demande acceptée avec succès:", demande.id_demande);
+
+    // 🔔 Notifier l'acteur (visible à sa première connexion) — en plus de l'email
+    try {
+      await notificationService.createNotification({
+        destinataire_user: numeroUtilisateur,
+        type: "demande-acceptee",
+        titre: "Votre demande d'accès a été acceptée ✅",
+        message:
+          "Bienvenue sur SIAPET ! Votre compte est actif. Vos identifiants vous ont été envoyés par email.",
+        lien: "/dashboard",
+        icone: "✅",
+      });
+    } catch (notifError) {
+      console.error("⚠️ Erreur création notification acteur:", notifError);
+      // L'acceptation reste valide même si la notification échoue
+    }
 
     res.json({
       message: "Demande acceptée avec succès",

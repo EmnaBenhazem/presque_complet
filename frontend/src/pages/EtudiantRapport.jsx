@@ -162,7 +162,7 @@ export default function EtudiantRapport() {
   };
 
   return (
-    <Box sx={{ pb: 4 }}>
+    <Box className="report-page" sx={{ pb: 4 }}>
       {/* Header */}
       <Box sx={{ mb: 4, p: 3, borderRadius: 3, background: '#fff', border: '1px solid #E5E7EB',
         display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
@@ -243,7 +243,7 @@ export default function EtudiantRapport() {
                   <Grid item xs={6} sm={4} key={i}>
                     <Box sx={{ p: 2, borderRadius: 2, border: `1.5px solid ${s.color}25`, background: `${s.color}08`, textAlign: 'center' }}>
                       <Typography sx={{ fontSize: '0.72rem', color: '#6B7280', fontWeight: 600, mb: 0.5 }}>{s.label}</Typography>
-                      <Typography sx={{ fontWeight: 900, fontSize: '1.2rem', color: s.color, lineHeight: 1.1 }}>{s.value}</Typography>
+                      <Typography className="tone" style={{ '--tone': s.color }} sx={{ fontWeight: 900, fontSize: '1.2rem', color: s.color, lineHeight: 1.1 }}>{s.value}</Typography>
                     </Box>
                   </Grid>
                 ))}
@@ -314,7 +314,7 @@ export default function EtudiantRapport() {
                           <TableRow key={i} sx={{ '&:hover': { background: '#F8FAFC' } }}>
                             <TableCell sx={{ fontWeight: 600 }}>{m.nom_matiere}</TableCell>
                             <TableCell align="center">{m.coefficient}</TableCell>
-                            <TableCell align="center" sx={{ fontWeight: 800, color: moyColor(m.moyenne) }}>
+                            <TableCell align="center" className="tone" style={{ '--tone': moyColor(m.moyenne) }} sx={{ fontWeight: 800, color: moyColor(m.moyenne) }}>
                               {m.moyenne != null ? `${m.moyenne}/20` : '—'}
                             </TableCell>
                             <TableCell sx={{ color: '#6B7280', fontSize: '0.83rem' }}>{m.appreciation}</TableCell>
@@ -341,7 +341,7 @@ export default function EtudiantRapport() {
                     <Grid item xs={6} sm={4} key={s.semestre}>
                       <Box sx={{ p: 2, borderRadius: 2, border: `1.5px solid ${moyColor(s.moyenne)}25`, background: `${moyColor(s.moyenne)}08`, textAlign: 'center' }}>
                         <Typography sx={{ fontSize: '0.74rem', color: '#6B7280', fontWeight: 600 }}>Semestre {s.semestre}</Typography>
-                        <Typography sx={{ fontWeight: 900, fontSize: '1.3rem', color: moyColor(s.moyenne) }}>{s.moyenne}/20</Typography>
+                        <Typography className="tone" style={{ '--tone': moyColor(s.moyenne) }} sx={{ fontWeight: 900, fontSize: '1.3rem', color: moyColor(s.moyenne) }}>{s.moyenne}/20</Typography>
                         <Typography sx={{ fontSize: '0.7rem', color: '#9CA3AF' }}>{s.nb_validees}/{s.nb_matieres} validées</Typography>
                       </Box>
                     </Grid>
@@ -349,7 +349,7 @@ export default function EtudiantRapport() {
                   <Grid item xs={12} sm={4}>
                     <Box sx={{ p: 2, borderRadius: 2, border: `1.5px solid ${C.green}25`, background: `${C.green}08`, textAlign: 'center', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
                       <Typography sx={{ fontSize: '0.74rem', color: '#6B7280', fontWeight: 600 }}>Année validée</Typography>
-                      <Typography sx={{ fontWeight: 900, fontSize: '1.3rem', color: C.green }}>{yr.nb_validees}/{yr.nb_matieres}</Typography>
+                      <Typography className="tone" style={{ '--tone': C.green }} sx={{ fontWeight: 900, fontSize: '1.3rem', color: C.green }}>{yr.nb_validees}/{yr.nb_matieres}</Typography>
                       <Typography sx={{ fontSize: '0.7rem', color: '#9CA3AF' }}>matières validées</Typography>
                     </Box>
                   </Grid>

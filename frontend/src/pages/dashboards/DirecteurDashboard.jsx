@@ -513,19 +513,29 @@ const DirecteurDashboard = () => {
     </Box>
   );
 
+  // % d'enseignants actifs (calculé depuis les vraies données)
+  const pctEnseignantsActifs =
+    stats.total_enseignants > 0 && stats.total_enseignants_actifs != null
+      ? Math.round((stats.total_enseignants_actifs / stats.total_enseignants) * 100)
+      : null;
+
   const userTypes = [
     {
       label: 'Enseignants', emoji: '👨‍🏫', color: C.blue,
       count: (stats.total_enseignants || 0).toString(),
       desc: "Dispensent les cours et suivent les performances de leurs étudiants.",
-      badge: `${stats.total_enseignants || 0} inscrits`, stat: '89% actifs', statIcon: '✅',
+      badge: `${stats.total_enseignants || 0} inscrits`,
+      stat: pctEnseignantsActifs != null ? `${pctEnseignantsActifs}% actifs` : '—',
+      statIcon: '✅',
       path: '/dashboard/directeur/users?role=enseignant',
     },
     {
       label: 'Étudiants', emoji: '👨‍🎓', color: C.green,
       count: (stats.total_etudiants || 0).toString(),
       desc: "Suivent leurs cursus et progressent grâce aux outils d'analyse IA.",
-      badge: `${stats.total_etudiants || 0} inscrits`, stat: 'Taux 76.8%', statIcon: '📊',
+      badge: `${stats.total_etudiants || 0} inscrits`,
+      stat: stats.avg_taux_reussite != null ? `Taux ${stats.avg_taux_reussite.toFixed(1)}%` : '—',
+      statIcon: '📊',
       path: '/dashboard/directeur/users?role=etudiant',
     },
   ];

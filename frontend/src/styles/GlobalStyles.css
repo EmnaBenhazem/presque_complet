@@ -76,6 +76,14 @@ body {
   color: var(--text-primary) !important;
 }
 
+/* Valeurs sémantiquement colorées (moyennes, etc.) marquées .tone : on
+   restaure leur couleur (passée en variable inline --tone) malgré la
+   surcharge blanche ci-dessus. Spécificité volontairement plus élevée. */
+[data-theme="dark"] .report-page .MuiCard-root .tone,
+[data-theme="dark"] .report-page .MuiCard-root .MuiTableCell-root.tone {
+  color: var(--tone) !important;
+}
+
 /* En-tête de page (1er panneau blanc codé en dur, premier enfant du contenu) */
 [data-theme="dark"] .page-content > .MuiBox-root > .MuiBox-root:first-of-type {
   background-color: var(--bg-card) !important;
@@ -110,6 +118,17 @@ body {
 [data-theme="dark"] .MuiInputLabel-root { color: var(--text-secondary) !important; }
 [data-theme="dark"] .MuiOutlinedInput-notchedOutline { border-color: var(--border) !important; }
 [data-theme="dark"] .MuiSvgIcon-root { color: inherit; }
+
+/* Bouton "retour" (IconButton contenant l'icône ArrowBack) — souvent codé
+   en dur avec un fond bleu clair (#F0F4FF) qui ne s'adapte pas au sombre. */
+[data-theme="dark"] .MuiIconButton-root:has([data-testid="ArrowBackIcon"]) {
+  background: var(--bg-card2) !important;
+  border-color: var(--border) !important;
+  color: #9CC6FF !important;
+}
+[data-theme="dark"] .MuiIconButton-root:has([data-testid="ArrowBackIcon"]):hover {
+  background: var(--bg-hover) !important;
+}
 
 /* Menus / listes */
 [data-theme="dark"] .MuiMenuItem-root:hover,

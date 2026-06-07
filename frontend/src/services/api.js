@@ -29,7 +29,19 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const status = error.response?.status;
+    const code = error.response?.data?.code;
+
+    // Compte suspendu ou inactif : déconnexion immédiate, même session active
+    if (status === 403 && (code === "ACCOUNT_SUSPENDED" || code === "ACCOUNT_INACTIVE")) {
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+      localStorage.setItem("authMessage", error.response.data.message);
+      window.location.href = "/login";
+      return Promise.reject(error);
+    }
+
+    if (status === 401) {
       localStorage.removeItem("token");
       window.location.href = "/login";
     }

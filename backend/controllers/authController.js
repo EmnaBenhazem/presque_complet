@@ -15,6 +15,7 @@ const {
   generateNumeroUtilisateur,
 } = require("../utils/numeroUtilisateurGenerator");
 const mockDataService = require("../services/mockDataService");
+const { ensureWelcomeNotification } = require("../utils/notificationService");
 
 // Vérifier si on utilise la base de données ou les mock data
 const USE_DATABASE = process.env.USE_DATABASE === "true";
@@ -62,6 +63,7 @@ const login = async (req, res) => {
           token,
           user: {
             id: user.id,
+            numero_utilisateur: user.numero_utilisateur,
             nom: user.nom,
             prenom: user.prenom,
             email: user.email,
@@ -91,6 +93,34 @@ const login = async (req, res) => {
       });
     }
 
+    // Refuser la connexion si le compte a été suspendu par l'administrateur
+    if (user.statut === "SUSPENDU") {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_SUSPENDED",
+        message:
+          "Votre compte a été suspendu par l'administrateur. Vous ne pouvez pas vous connecter. Veuillez contacter l'administration du MESRS.",
+      });
+    }
+
+    // Refuser la connexion si le compte est inactif (archivé)
+    if (user.statut === "INACTIF") {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_INACTIVE",
+        message:
+          "Votre compte est inactif. Veuillez contacter l'administration du MESRS.",
+      });
+    }
+
+    // Créer la notification de bienvenue à la première connexion (idempotent)
+    try {
+      await ensureWelcomeNotification(user);
+    } catch (notifError) {
+      console.error("⚠️ Erreur notification de bienvenue:", notifError);
+      // La connexion ne doit pas échouer si la notification échoue
+    }
+
     // Générer le token JWT
     const token = jwt.sign(
       {
@@ -109,6 +139,7 @@ const login = async (req, res) => {
         token,
         user: {
           id: user.id,
+          numero_utilisateur: user.numero_utilisateur,
           nom: user.nom,
           prenom: user.prenom,
           email: user.email,

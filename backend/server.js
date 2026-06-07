@@ -20,6 +20,9 @@ const adminDashboardRoutes = require("./routes/adminDashboard");
 const csvImportRoutes = require("./routes/csvImport");
 const enseignantDashboardRoutes = require("./routes/enseignantDashboard");
 const enseignantNotesRoutes = require("./routes/enseignantNotes");
+const notesRoutes = require("./routes/notes");
+const notificationsRoutes = require("./routes/notifications");
+const dashboardRoutes = require("./routes/dashboard");
 const mlRoutes = require("./routes/ml");
 const predictionsRoutes = require("./routes/predictions");
 const analyticsRoutes = require("./routes/analytics");
@@ -52,6 +55,11 @@ io.on("connection", (socket) => {
   // Quitter une room (cleanup)
   socket.on("leave-role", (role) => {
     socket.leave(role);
+  });
+
+  // Rejoindre une room personnelle (notifications ciblées sur un utilisateur)
+  socket.on("join-user", (numeroUtilisateur) => {
+    if (numeroUtilisateur) socket.join(`user:${numeroUtilisateur}`);
   });
 
   socket.on("disconnect", () => {
@@ -89,6 +97,9 @@ app.use("/api/admin/dashboard", adminDashboardRoutes);
 app.use("/api/csv-import", csvImportRoutes);
 app.use("/api/enseignant/dashboard", enseignantDashboardRoutes);
 app.use("/api/enseignant/notes", enseignantNotesRoutes);
+app.use("/api/notes", notesRoutes);
+app.use("/api/notifications", notificationsRoutes);
+app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/ml", mlRoutes);
 app.use("/api/predictions", predictionsRoutes);
 app.use("/api/analytics", analyticsRoutes);

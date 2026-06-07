@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import socketService from '../services/socketService';
+import api from '../services/api';
 
 const NotificationContext = createContext();
 
@@ -10,6 +11,19 @@ export const useNotifications = () => {
   }
   return context;
 };
+
+// Normalise une notification du backend vers la forme attendue par l'UI
+const normalize = (n) => ({
+  id: n.id ?? n.id_notification,
+  type: n.type,
+  title: n.titre,
+  message: n.message,
+  icon: n.icone || '🔔',
+  read: !!n.lu,
+  lien: n.lien,
+  timestamp: new Date(n.date_creation || Date.now()),
+  data: n,
+});
 
 export const NotificationProvider = ({ children }) => {
   const [notifications, setNotifications] = useState([]);
@@ -22,23 +36,23 @@ export const NotificationProvider = ({ children }) => {
     activite: false,
   });
 
-  // Charger les notifications depuis localStorage au démarrage
-  useEffect(() => {
-    const savedNotifs = localStorage.getItem('notifications');
-    const savedPrefs = localStorage.getItem('notificationPreferences');
-    
-    if (savedNotifs) {
-      try {
-        const parsed = JSON.parse(savedNotifs);
-        setNotifications(parsed.map(n => ({ 
-          ...n, 
-          timestamp: new Date(n.timestamp) 
-        })));
-      } catch (e) {
-        console.error('Erreur chargement notifications:', e);
-      }
+  // Récupère les notifications depuis le backend (si connecté)
+  const fetchNotifications = useCallback(async () => {
+    if (!localStorage.getItem('token')) {
+      setNotifications([]);
+      return;
     }
+    try {
+      const res = await api.get('/notifications');
+      setNotifications(res.data.map(normalize));
+    } catch (e) {
+      console.error('Erreur chargement notifications:', e);
+    }
+  }, []);
 
+  // Chargement initial des préférences (UI uniquement, restent en localStorage)
+  useEffect(() => {
+    const savedPrefs = localStorage.getItem('notificationPreferences');
     if (savedPrefs) {
       try {
         setPreferences(JSON.parse(savedPrefs));
@@ -46,28 +60,22 @@ export const NotificationProvider = ({ children }) => {
         console.error('Erreur chargement préférences:', e);
       }
     }
+  }, []);
 
-    // Connecter Socket.IO
+  // Connexion Socket.IO + écoute des notifications + chargement initial
+  useEffect(() => {
     socketService.connect();
+    fetchNotifications();
 
-    // Écouter les nouvelles demandes d'accès
-    const handleNouvelleDemande = (data) => {
-      console.log('🔔 NotificationContext: Nouvelle demande reçue:', data);
-      
-      const notification = {
-        id: Date.now(),
-        type: 'nouvelle-demande',
-        title: `Nouvelle demande d'accès ${data.type_acteur}`,
-        message: `${data.nom} ${data.prenom} (${data.email})`,
-        timestamp: new Date(),
-        read: false,
-        icon: getRoleEmoji(data.type_acteur),
-        data,
-      };
+    const handleNotification = (data) => {
+      console.log('🔔 Notification reçue:', data);
+      setNotifications((prev) => {
+        const notif = normalize(data);
+        // Éviter les doublons (ex: notif déjà présente via fetch)
+        if (prev.some((n) => n.id === notif.id)) return prev;
+        return [notif, ...prev];
+      });
 
-      setNotifications(prev => [notification, ...prev]);
-
-      // Jouer un son si les notifications push sont activées
       if (preferences.push) {
         try {
           const audio = new Audio('/notification.mp3');
@@ -76,36 +84,26 @@ export const NotificationProvider = ({ children }) => {
       }
     };
 
-    socketService.on('nouvelle-demande', handleNouvelleDemande);
+    // Rechargement quand l'utilisateur se connecte (déclenché par Login)
+    const handleAuthChanged = () => {
+      socketService.disconnect();
+      socketService.connect();
+      fetchNotifications();
+    };
+
+    socketService.on('notification', handleNotification);
+    window.addEventListener('auth-changed', handleAuthChanged);
 
     return () => {
-      socketService.off('nouvelle-demande', handleNouvelleDemande);
+      socketService.off('notification', handleNotification);
+      window.removeEventListener('auth-changed', handleAuthChanged);
     };
-  }, [preferences.push]);
+  }, [preferences.push, fetchNotifications]);
 
-  // Sauvegarder les notifications dans localStorage
-  useEffect(() => {
-    if (notifications.length > 0) {
-      localStorage.setItem('notifications', JSON.stringify(notifications.slice(0, 50)));
-    } else {
-      localStorage.removeItem('notifications');
-    }
-  }, [notifications]);
-
-  // Sauvegarder les préférences dans localStorage
+  // Sauvegarde des préférences
   useEffect(() => {
     localStorage.setItem('notificationPreferences', JSON.stringify(preferences));
   }, [preferences]);
-
-  const getRoleEmoji = (role) => {
-    const emojis = {
-      etudiant: '🎓',
-      enseignant: '👨‍🏫',
-      directeur: '👔',
-      recteur: '🏛️',
-    };
-    return emojis[role] || '👤';
-  };
 
   const addNotification = (notification) => {
     const newNotif = {
@@ -114,38 +112,59 @@ export const NotificationProvider = ({ children }) => {
       read: false,
       ...notification,
     };
-    setNotifications(prev => [newNotif, ...prev]);
+    setNotifications((prev) => [newNotif, ...prev]);
   };
 
-  const markAsRead = (id) => {
-    setNotifications(prev => 
-      prev.map(n => n.id === id ? { ...n, read: true } : n)
+  const markAsRead = async (id) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
     );
+    try {
+      await api.put(`/notifications/${id}/lu`);
+    } catch (e) {
+      console.error('Erreur markAsRead:', e);
+    }
   };
 
-  const markAllAsRead = () => {
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+  const markAllAsRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    try {
+      await api.put('/notifications/lu-tout');
+    } catch (e) {
+      console.error('Erreur markAllAsRead:', e);
+    }
   };
 
-  const deleteNotification = (id) => {
-    setNotifications(prev => prev.filter(n => n.id !== id));
+  const deleteNotification = async (id) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    try {
+      await api.delete(`/notifications/${id}`);
+    } catch (e) {
+      console.error('Erreur deleteNotification:', e);
+    }
   };
 
-  const clearAllNotifications = () => {
+  const clearAllNotifications = async () => {
+    const ids = notifications.map((n) => n.id);
     setNotifications([]);
-    localStorage.removeItem('notifications');
+    try {
+      await Promise.all(ids.map((id) => api.delete(`/notifications/${id}`)));
+    } catch (e) {
+      console.error('Erreur clearAllNotifications:', e);
+    }
   };
 
   const togglePreference = (key) => {
-    setPreferences(prev => ({ ...prev, [key]: !prev[key] }));
+    setPreferences((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const unreadCount = notifications.filter(n => !n.read).length;
+  const unreadCount = notifications.filter((n) => !n.read).length;
 
   const value = {
     notifications,
     preferences,
     unreadCount,
+    fetchNotifications,
     addNotification,
     markAsRead,
     markAllAsRead,

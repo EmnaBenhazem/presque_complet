@@ -304,6 +304,72 @@ exports.getUniversite = async (req, res) => {
   }
 };
 
+// Fiche détaillée de l'établissement de l'enseignant (mêmes données que la
+// vue étudiant : infos, contacts, stats, spécialités par département).
+exports.getEtablissementDetail = async (req, res) => {
+  try {
+    const numeroUtilisateur = req.user.numero_utilisateur;
+    const idEtablissement = await getEtablissement(numeroUtilisateur);
+    if (!idEtablissement) {
+      return res.status(404).json({ success: false, message: "Établissement non trouvé" });
+    }
+
+    const [etab] = await sequelize.query(
+      `SELECT e.id_etablissement, e.nom_etablissement, e.code_etablissement, e.type,
+              e.adresse, e.telephone, e.email,
+              r.nom_rectorat, r.id_rectorat,
+              v.nom_ville
+       FROM etablissement e
+       LEFT JOIN rectorat r ON e.id_rectorat = r.id_rectorat
+       LEFT JOIN ville v ON e.id_ville = v.id_ville
+       WHERE e.id_etablissement = $1`,
+      { bind: [idEtablissement], type: sequelize.QueryTypes.SELECT }
+    );
+    if (!etab) {
+      return res.status(404).json({ success: false, message: "Établissement non trouvé" });
+    }
+
+    const [nbEt] = await sequelize.query(
+      `SELECT COUNT(*) AS nb FROM etudiant WHERE id_etablissement = $1`,
+      { bind: [idEtablissement], type: sequelize.QueryTypes.SELECT }
+    );
+    const [nbEns] = await sequelize.query(
+      `SELECT COUNT(*) AS nb FROM enseignant WHERE id_etablissement_principal = $1`,
+      { bind: [idEtablissement], type: sequelize.QueryTypes.SELECT }
+    );
+
+    const specialites = await sequelize.query(
+      `SELECT s.id_specialite, s.nom_specialite, s.code_specialite,
+              d.nom_departement,
+              COUNT(et.numero_etudiant) AS nb_etudiants
+       FROM specialite s
+       JOIN niveau n ON s.id_niveau = n.id_niveau
+       JOIN departement d ON n.id_departement = d.id_departement
+       LEFT JOIN etudiant et ON et.id_specialite = s.id_specialite
+       WHERE d.id_etablissement = $1
+       GROUP BY s.id_specialite, s.nom_specialite, s.code_specialite, d.nom_departement
+       ORDER BY d.nom_departement, s.nom_specialite`,
+      { bind: [idEtablissement], type: sequelize.QueryTypes.SELECT }
+    );
+
+    res.json({
+      success: true,
+      data: {
+        etablissement: {
+          ...etab,
+          nb_etudiants: parseInt(nbEt?.nb || 0),
+          nb_enseignants: parseInt(nbEns?.nb || 0),
+          nb_specialites: specialites.length,
+        },
+        specialites: specialites.map(s => ({ ...s, nb_etudiants: parseInt(s.nb_etudiants || 0) })),
+      },
+    });
+  } catch (error) {
+    console.error('Erreur getEtablissementDetail:', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur', error: error.message });
+  }
+};
+
 // GET /api/enseignant/dashboard/planning?annee=
 exports.getPlanning = async (req, res) => {
   try {

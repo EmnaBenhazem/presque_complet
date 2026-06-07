@@ -5,6 +5,7 @@ const Directeur = require("./Directeur");
 const Enseignant = require("./Enseignant");
 const Etudiant = require("./Etudiant");
 const DemandeAcces = require("./DemandeAcces");
+const Notification = require("./Notification");
 
 // Définir les associations bidirectionnelles
 User.hasOne(Directeur, { foreignKey: "numero_utilisateur", as: "directeur" });
@@ -33,4 +34,5 @@ module.exports = {
   Enseignant,
   Etudiant,
   DemandeAcces,
+  Notification,
 };

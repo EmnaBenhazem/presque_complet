@@ -55,6 +55,15 @@ export default function Login() {
   const [success, setSuccess]       = useState(false);
   const [hoverBtn, setHoverBtn]     = useState(false);
 
+  // Afficher un message de déconnexion forcée (compte suspendu/inactif)
+  useEffect(() => {
+    const msg = localStorage.getItem('authMessage');
+    if (msg) {
+      setError(msg);
+      localStorage.removeItem('authMessage');
+    }
+  }, []);
+
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
     setError('');
@@ -72,6 +81,8 @@ export default function Login() {
       if (res.data.success) {
         localStorage.setItem('token', res.data.data.token);
         localStorage.setItem('user', JSON.stringify(res.data.data.user));
+        // Prévenir le NotificationContext de recharger les notifications
+        window.dispatchEvent(new Event('auth-changed'));
         setSuccess(true);
         const map = {
           admin_mesrs: 'admin', recteur: 'recteur', directeur: 'directeur',

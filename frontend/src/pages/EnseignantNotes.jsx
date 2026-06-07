@@ -43,7 +43,10 @@ import {
   Warning,
   Error as ErrorIcon,
   ArrowForward,
+  FileDownload,
+  PictureAsPdf,
 } from '@mui/icons-material';
+import Papa from 'papaparse';
 import {
   BarChart, Bar, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip,
@@ -453,6 +456,79 @@ const EnseignantNotes = () => {
     return tranches.map(t => ({ name: t.label, count: all.filter(n => n >= t.min && n < t.max).length }));
   }, [evaluations, etudiants]);
 
+  // ── EXPORT (tableau de notes chargé) ─────────────────────────────────
+  const canExport = dataLoaded && etudiants.length > 0 && evaluations.length > 0;
+  const matiereNom = matieresForm.find(m => String(m.id_matiere) === String(selectedMatiere))?.nom_matiere || 'matiere';
+  const exportDateStr = new Date().toLocaleDateString('fr-FR').replace(/\//g, '-');
+  const downloadBlob = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportCSV = () => {
+    if (!canExport) return;
+    const rows = filteredEtudiants.map(e => {
+      const row = {
+        Matricule: e.matricule,
+        Nom: e.nom,
+        Prénom: e.prenom,
+      };
+      displayedEvaluations.forEach(ev => {
+        const n = e.notes?.[ev.id];
+        row[`${ev.nom} (coef.${ev.coef || ev.coefficient || 1})`] = (n === null || n === undefined) ? '' : n;
+      });
+      row['Moyenne /20'] = e.moyenne ?? '';
+      row['Rang'] = e.rang ?? '';
+      return row;
+    });
+    const csv = Papa.unparse(rows);
+    downloadBlob(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' }), `notes_${matiereNom}_${exportDateStr}.csv`);
+  };
+
+  const exportPDF = () => {
+    if (!canExport) return;
+    const win = window.open('', '_blank');
+    if (!win) return;
+    const esc = (v) => String(v ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    const evalHead = displayedEvaluations.map(ev =>
+      `<th style="text-align:center">${esc(ev.nom)}<br><span style="font-weight:400;color:#6b7280">coef.${esc(ev.coef || ev.coefficient || 1)}</span></th>`
+    ).join('');
+    const body = filteredEtudiants.map(e => {
+      const cells = displayedEvaluations.map(ev => {
+        const n = e.notes?.[ev.id];
+        return `<td style="text-align:center">${(n === null || n === undefined) ? '—' : esc(n)}</td>`;
+      }).join('');
+      return `<tr>
+        <td>${esc(e.prenom)} ${esc(e.nom)}</td>
+        <td style="text-align:center">${esc(e.matricule)}</td>
+        ${cells}
+        <td style="text-align:center;font-weight:700;color:${e.moyenne != null && e.moyenne >= 10 ? '#047857' : '#b91c1c'}">${e.moyenne != null ? esc(e.moyenne) + '/20' : '—'}</td>
+        <td style="text-align:center">${e.rang ? '#' + esc(e.rang) : '—'}</td>
+      </tr>`;
+    }).join('');
+    win.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Notes — ${esc(matiereNom)}</title>
+      <style>*{font-family:Arial,Helvetica,sans-serif}body{padding:24px;color:#1f2937}
+      h1{font-size:19px;margin:0 0 4px;color:#1A3A6B}.sub{color:#6b7280;font-size:12px;margin-bottom:16px}
+      .cards{display:flex;gap:12px;margin:12px 0 16px}.card{flex:1;border:1px solid #e5e7eb;border-radius:8px;padding:8px 12px;text-align:center}
+      .card .lbl{font-size:11px;color:#6b7280}.card .val{font-size:17px;font-weight:800;color:#1A3A6B}
+      table{width:100%;border-collapse:collapse;font-size:11px}th,td{border:1px solid #e5e7eb;padding:6px 8px;text-align:left}
+      th{background:#f3f6fb;color:#374151}@media print{button{display:none}}</style></head><body>
+      <h1>Relevé de Notes — ${esc(matiereNom)}</h1>
+      <div class="sub">${selectedGroupe ? 'Groupe ' + esc(selectedGroupe) + ' · ' : ''}${selectedSemestre ? 'Semestre ' + esc(selectedSemestre) + ' · ' : ''}Édité le ${new Date().toLocaleDateString('fr-FR')} — ${filteredEtudiants.length} étudiant(s)</div>
+      <div class="cards">
+        <div class="card"><div class="lbl">Moyenne classe</div><div class="val">${esc(stats.moyenne_classe)}/20</div></div>
+        <div class="card"><div class="lbl">Taux de réussite</div><div class="val">${esc(stats.taux_reussite)}%</div></div>
+        <div class="card"><div class="lbl">Notes saisies</div><div class="val">${esc(stats.notes_saisies)}</div></div>
+        <div class="card"><div class="lbl">Notes manquantes</div><div class="val">${esc(stats.notes_manquantes)}</div></div>
+      </div>
+      <table><thead><tr><th>Étudiant</th><th style="text-align:center">Matricule</th>${evalHead}<th style="text-align:center">Moyenne</th><th style="text-align:center">Rang</th></tr></thead>
+      <tbody>${body}</tbody></table>
+      <script>window.onload=function(){window.print();}<\/script></body></html>`);
+    win.document.close();
+  };
+
   // Show loading state
   if (loading) {
     return (
@@ -510,6 +586,40 @@ const EnseignantNotes = () => {
         </Box>
 
         <Box sx={{ display: 'flex', gap: 1 }}>
+          <Tooltip title={canExport ? 'Exporter en CSV' : 'Chargez une matière pour exporter'}>
+            <span>
+              <IconButton
+                onClick={exportCSV}
+                disabled={!canExport}
+                sx={{
+                  width: 44, height: 44, borderRadius: '14px',
+                  background: `${COLORS.success}1A`, border: `2px solid ${COLORS.success}40`, color: COLORS.success,
+                  transition: 'all 0.3s ease',
+                  '&:hover': { background: `${COLORS.success}28`, transform: 'translateY(-2px)', boxShadow: `0 4px 12px ${COLORS.success}30` },
+                  '&:disabled': { background: '#F3F4F6', border: '2px solid #E5E7EB', color: '#9CA3AF' },
+                }}
+              >
+                <FileDownload sx={{ fontSize: 20 }} />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title={canExport ? 'Exporter en PDF' : 'Chargez une matière pour exporter'}>
+            <span>
+              <IconButton
+                onClick={exportPDF}
+                disabled={!canExport}
+                sx={{
+                  width: 44, height: 44, borderRadius: '14px',
+                  background: `${COLORS.danger}14`, border: `2px solid ${COLORS.danger}40`, color: COLORS.danger,
+                  transition: 'all 0.3s ease',
+                  '&:hover': { background: `${COLORS.danger}22`, transform: 'translateY(-2px)', boxShadow: `0 4px 12px ${COLORS.danger}30` },
+                  '&:disabled': { background: '#F3F4F6', border: '2px solid #E5E7EB', color: '#9CA3AF' },
+                }}
+              >
+                <PictureAsPdf sx={{ fontSize: 20 }} />
+              </IconButton>
+            </span>
+          </Tooltip>
           <Tooltip title="Retour au dashboard">
             <IconButton
               onClick={() => navigate('/dashboard/enseignant')}

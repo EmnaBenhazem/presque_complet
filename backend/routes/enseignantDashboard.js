@@ -9,6 +9,7 @@ const {
   getAlertesCritiques,
   getMatieresARisque,
   getUniversite,
+  getEtablissementDetail,
   getPlanning,
   createSeance,
   getChartsData,
@@ -30,6 +31,7 @@ router.get("/filters", getFilters);
 router.get("/stats-par-matiere", getStatsParMatiere);
 router.get("/stats", getDashboardStats);
 router.get("/universite", getUniversite);
+router.get("/etablissement", getEtablissementDetail);
 router.get("/planning", getPlanning);
 router.post("/planning", createSeance);
 router.get("/etudiants-a-risque", getEtudiantsARisque);

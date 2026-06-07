@@ -23,6 +23,9 @@ import EnseignantClasses from './pages/EnseignantClasses';
 import EnseignantNotes from './pages/EnseignantNotes';
 import EnseignantPlanning from './pages/EnseignantPlanning';
 import EnseignantUniversite from './pages/EnseignantUniversite';
+import EnseignantEtablissement from './pages/EnseignantEtablissement';
+import EnseignantAnalyses from './pages/EnseignantAnalyses';
+import EnseignantRapports from './pages/EnseignantRapports';
 import EnseignantAbsences from './pages/EnseignantAbsences';
 import EnseignantHistorique from './pages/EnseignantHistorique';
 import EnseignantEtudiantsARisque from './pages/EnseignantEtudiantsARisque';
@@ -55,6 +58,7 @@ import AnalyticsAdmin from './pages/AnalyticsAdmin';
 import RapportsAdmin from './pages/RapportsAdmin';
 import RapportImpression from './pages/RapportImpression';
 import Settings from './pages/Settings';
+import Notifications from './pages/Notifications';
 
 // Composant pour rediriger vers le bon dashboard selon le rôle
 const DashboardRedirect = () => {
@@ -122,6 +126,9 @@ function AppRoutes() {
               <Route path="enseignant/notes" element={<EnseignantNotes />} />
               <Route path="enseignant/planning" element={<EnseignantPlanning />} />
               <Route path="enseignant/universite" element={<EnseignantUniversite />} />
+              <Route path="enseignant/etablissement" element={<EnseignantEtablissement />} />
+              <Route path="enseignant/analyses" element={<EnseignantAnalyses />} />
+              <Route path="enseignant/rapports" element={<EnseignantRapports />} />
               <Route path="enseignant/absences" element={<EnseignantAbsences />} />
               <Route path="enseignant/historique" element={<EnseignantHistorique />} />
               <Route path="etudiant" element={<EtudiantDashboard />} />
@@ -132,6 +139,7 @@ function AppRoutes() {
               <Route path="etudiant/absences" element={<EtudiantAbsences />} />
               <Route path="etudiant/rapport" element={<EtudiantRapport />} />
               <Route path="profile" element={<Profile />} />
+              <Route path="notifications" element={<Notifications />} />
               <Route path="settings" element={<Settings />} />
             </Route>
 

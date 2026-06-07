@@ -34,8 +34,10 @@ const NotificationSystem = () => {
     markAsRead(notif.id);
     handleCloseMenu();
     
-    // Rediriger vers la page appropriée selon le type
-    if (notif.type === 'nouvelle-demande') {
+    // Rediriger vers la page appropriée
+    if (notif.lien) {
+      navigate(notif.lien);
+    } else if (notif.type === 'nouvelle-demande') {
       navigate('/dashboard/admin/demandes-acces');
     }
   };
@@ -234,7 +236,7 @@ const NotificationSystem = () => {
             <Typography
               onClick={() => {
                 handleCloseMenu();
-                navigate('/profile?tab=notifications');
+                navigate('/dashboard/notifications');
               }}
               sx={{
                 fontSize: '0.85rem',

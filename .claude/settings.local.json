@@ -10,7 +10,8 @@
       "Bash(echo \"PID: $!\")",
       "PowerShell(& psql -U postgres -d db_siapet -c $query 2>&1)",
       "PowerShell($query = \"SELECT email, type_utilisateur, statut, LEFT\\(mot_de_passe, 30\\) as hash_debut FROM utilisateur WHERE email IN \\('ahmed.trabelsi@isetrades.tn', 'sami.ayari@etud.isetrades.tn'\\);\")",
-      "PowerShell(pip *)"
+      "PowerShell(pip *)",
+      "Bash(node --check backend/controllers/userController.js)"
     ]
   }
 }

@@ -103,7 +103,7 @@ exports.getAllUsers = async (req, res) => {
       LEFT JOIN directeur_etablissement de ON u.numero_utilisateur = de.numero_utilisateur
       LEFT JOIN ville v ON et.id_ville = v.id_ville
       LEFT JOIN region r ON v.id_region = r.id_region
-      LEFT JOIN etablissement e ON COALESCE(de.id_etablissement, ens.id_etablissement_principal) = e.id_etablissement
+      LEFT JOIN etablissement e ON COALESCE(de.id_etablissement, ens.id_etablissement_principal, et.id_etablissement) = e.id_etablissement
       LEFT JOIN ville v_etab ON e.id_ville = v_etab.id_ville
       LEFT JOIN region r_etab ON v_etab.id_region = r_etab.id_region
       LEFT JOIN rectorat rec ON e.id_rectorat = rec.id_rectorat
@@ -150,7 +150,7 @@ exports.getAllUsers = async (req, res) => {
       LEFT JOIN directeur_etablissement de ON u.numero_utilisateur = de.numero_utilisateur
       LEFT JOIN ville v ON et.id_ville = v.id_ville
       LEFT JOIN region r ON v.id_region = r.id_region
-      LEFT JOIN etablissement e ON COALESCE(de.id_etablissement, ens.id_etablissement_principal) = e.id_etablissement
+      LEFT JOIN etablissement e ON COALESCE(de.id_etablissement, ens.id_etablissement_principal, et.id_etablissement) = e.id_etablissement
       LEFT JOIN ville v_etab ON e.id_ville = v_etab.id_ville
       LEFT JOIN region r_etab ON v_etab.id_region = r_etab.id_region
       LEFT JOIN rectorat rec ON e.id_rectorat = rec.id_rectorat

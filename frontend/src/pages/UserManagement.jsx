@@ -132,6 +132,124 @@ const InfoRow = ({ icon, label, value, accent = C.blue }) => {
   );
 };
 
+// ── CARTE ÉTUDIANT (recto = compte / verso = données personnelles) ──
+function StudentFlipCard({ user, onEdit, onArchive, onToggle }) {
+  const [flipped, setFlipped] = useState(false);
+  const [hov, setHov] = useState(false);
+  const rc = ROLE_CFG[user.type_utilisateur] || { emoji: '👨‍🎓', color: C.green, label: 'Étudiant' };
+  const sc = STATUS_CFG[user.statut] || STATUS_CFG.INACTIF;
+
+  const faceSx = {
+    position: 'absolute', inset: 0, borderRadius: '18px', overflow: 'hidden', background: '#fff',
+    border: `1.5px solid ${hov ? rc.color + '50' : C.blueL}`,
+    boxShadow: hov ? `0 16px 48px ${rc.color}18` : `0 2px 12px rgba(0,0,0,0.04)`,
+    backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden',
+    display: 'flex', flexDirection: 'column',
+    '&::before': { content: '""', position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: `linear-gradient(90deg, ${C.green}, #05C78D)` },
+  };
+
+  const Line = ({ icon, label, val }) => val ? (
+    <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.8 }}>
+      <Typography sx={{ fontSize: '0.8rem', lineHeight: 1.45, flexShrink: 0 }}>{icon}</Typography>
+      <Typography sx={{ fontSize: '0.78rem', color: C.slate, lineHeight: 1.45, wordBreak: 'break-word' }}>
+        {label && <Box component="span" sx={{ color: C.navy, fontWeight: 700 }}>{label} </Box>}{val}
+      </Typography>
+    </Box>
+  ) : null;
+
+  const avatarEl = (
+    <Box sx={{ position: 'relative', flexShrink: 0 }}>
+      <Box sx={{ width: 52, height: 52, fontSize: '1.4rem', borderRadius: '12px', background: '#D1FAE5', boxShadow: `0 4px 14px ${rc.color}30`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        {rc.emoji}
+      </Box>
+      <Box sx={{ position: 'absolute', bottom: 1, right: 1, width: 11, height: 11, borderRadius: '50%', background: sc.dot, border: '2px solid #fff' }} />
+    </Box>
+  );
+
+  const actBtn = (title, icon, onClick, color, bg) => (
+    <Tooltip title={title}>
+      <IconButton size="small" onClick={onClick} sx={{ width: 30, height: 30, borderRadius: '8px', background: bg, color, transition: 'all 0.2s', '&:hover': { transform: 'scale(1.12)' } }}>
+        {icon}
+      </IconButton>
+    </Tooltip>
+  );
+
+  return (
+    <Box onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}
+      sx={{ perspective: '1600px', height: '100%', minHeight: 300, transition: 'transform 0.3s ease', transform: hov ? 'translateY(-6px)' : 'none' }}>
+      <Box sx={{ position: 'relative', width: '100%', height: '100%', minHeight: 300,
+        transition: 'transform 0.6s cubic-bezier(0.4,0,0.2,1)', transformStyle: 'preserve-3d',
+        transform: flipped ? 'rotateY(180deg)' : 'none' }}>
+
+        {/* RECTO : identité du compte */}
+        <Card elevation={0} sx={faceSx}>
+          <CardContent sx={{ p: 2.5, flex: 1, display: 'flex', flexDirection: 'column' }}>
+            <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, mb: 2 }}>
+              {avatarEl}
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 800, color: C.navy, fontSize: '0.95rem', mb: 0.4, fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  #{user.etudiant_matricule || user.numero_utilisateur}
+                </Typography>
+                <Chip label={rc.label} size="small" sx={{ background: `${rc.color}12`, color: rc.color, fontWeight: 700, fontSize: '0.68rem', border: `1px solid ${rc.color}28`, borderRadius: '7px', height: 20 }} />
+              </Box>
+            </Box>
+
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.7, mb: 2, flex: 1 }}>
+              <Line icon="📧" val={user.email} />
+              <Line icon="🏛️" val={user.nom_rectorat} />
+              <Line icon="🏫" val={user.nom_etablissement} />
+            </Box>
+
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pt: 1.5, borderTop: `1px solid ${C.blueL}` }}>
+              <Chip label={sc.label} size="small" sx={{ background: sc.bg, color: sc.color, fontWeight: 700, fontSize: '0.7rem', border: `1px solid ${sc.color}25`, borderRadius: '7px', height: 22 }} />
+              <Box sx={{ display: 'flex', gap: 0.5 }}>
+                {actBtn('Voir les données personnelles', <Visibility sx={{ fontSize: 14 }} />, () => setFlipped(true), C.blueD, C.blueL)}
+                {actBtn('Modifier', <Edit sx={{ fontSize: 14 }} />, () => onEdit(user), C.orange, `${C.orange}10`)}
+                {actBtn('Archiver', <Archive sx={{ fontSize: 14 }} />, () => onArchive(user), C.purple, `${C.purple}10`)}
+                {actBtn(user.statut === 'ACTIF' ? 'Suspendre' : 'Activer',
+                  user.statut === 'ACTIF' ? <Block sx={{ fontSize: 14 }} /> : <CheckCircle sx={{ fontSize: 14 }} />,
+                  () => onToggle(user),
+                  user.statut === 'ACTIF' ? C.red : C.green,
+                  user.statut === 'ACTIF' ? `${C.red}10` : `${C.green}10`)}
+              </Box>
+            </Box>
+          </CardContent>
+        </Card>
+
+        {/* VERSO : données personnelles */}
+        <Card elevation={0} sx={{ ...faceSx, transform: 'rotateY(180deg)' }}>
+          <CardContent sx={{ p: 2.5, flex: 1, display: 'flex', flexDirection: 'column' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2 }}>
+              {avatarEl}
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 800, color: C.navy, fontSize: '0.9rem' }}>Données personnelles</Typography>
+                <Typography sx={{ fontSize: '0.7rem', color: C.slate }}>Informations de l'étudiant</Typography>
+              </Box>
+              <Tooltip title="Retour">
+                <IconButton size="small" onClick={() => setFlipped(false)} sx={{ width: 30, height: 30, borderRadius: '8px', background: C.blueL, color: C.blueD, transition: 'all 0.2s', '&:hover': { transform: 'scale(1.12)' } }}>
+                  <ArrowBack sx={{ fontSize: 15 }} />
+                </IconButton>
+              </Tooltip>
+            </Box>
+
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.9, flex: 1 }}>
+              <Line icon="👤" label="Nom :"    val={user.nom} />
+              <Line icon="🧑" label="Prénom :" val={user.prenom} />
+              <Line icon="📱" label="Tél :"    val={user.telephone} />
+              <Line icon="📍" label="Ville :"  val={user.nom_ville ? `${user.nom_ville}${user.nom_region ? ` · ${user.nom_region}` : ''}` : null} />
+            </Box>
+
+            <Box sx={{ pt: 1.5, borderTop: `1px solid ${C.blueL}` }}>
+              <Chip label={sc.label} size="small" sx={{ background: sc.bg, color: sc.color, fontWeight: 700, fontSize: '0.7rem', border: `1px solid ${sc.color}25`, borderRadius: '7px', height: 22 }} />
+            </Box>
+          </CardContent>
+        </Card>
+
+      </Box>
+    </Box>
+  );
+}
+
 // ── MAIN COMPONENT ────────────────────────────────
 const UserManagement = () => {
   const { userType } = useParams();
@@ -588,6 +706,20 @@ const UserManagement = () => {
           <>
             <Grid container spacing={2.5}>
                 {users.map((user, idx) => {
+                  // Page étudiant → carte recto/verso (flip)
+                  if (userType === 'etudiant') {
+                    return (
+                      <Grid item xs={12} sm={6} md={4} key={user.numero_utilisateur}>
+                        <StudentFlipCard
+                          user={user}
+                          onEdit={handleEditUser}
+                          onArchive={handleArchiveUser}
+                          onToggle={handleToggleStatus}
+                        />
+                      </Grid>
+                    );
+                  }
+
                   const rc = ROLE_CFG[user.type_utilisateur] || { emoji: '👤', color: C.blue, label: user.type_utilisateur };
                   const sc = STATUS_CFG[user.statut] || STATUS_CFG.INACTIF;
                   const isHov = hovCard === idx;

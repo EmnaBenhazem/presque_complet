@@ -1,6 +1,7 @@
 const jwt = require("jsonwebtoken");
+const { User } = require("../models");
 
-exports.authenticateToken = (req, res, next) => {
+exports.authenticateToken = async (req, res, next) => {
   try {
     const token = req.headers.authorization?.split(" ")[1];
 
@@ -9,6 +10,32 @@ exports.authenticateToken = (req, res, next) => {
     }
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+    // Revérifier le statut du compte à chaque requête : un compte suspendu
+    // ou inactif doit être bloqué immédiatement, même avec un token encore valide.
+    const dbUser = await User.findByPk(decoded.numero_utilisateur, {
+      attributes: ["statut"],
+    });
+
+    if (!dbUser) {
+      return res.status(401).json({ message: "Compte introuvable" });
+    }
+
+    if (dbUser.statut === "SUSPENDU") {
+      return res.status(403).json({
+        code: "ACCOUNT_SUSPENDED",
+        message:
+          "Votre compte a été suspendu par l'administrateur. Vous ne pouvez plus accéder à la plateforme.",
+      });
+    }
+
+    if (dbUser.statut === "INACTIF") {
+      return res.status(403).json({
+        code: "ACCOUNT_INACTIVE",
+        message: "Votre compte est inactif. Veuillez contacter l'administration du MESRS.",
+      });
+    }
+
     req.user = decoded;
     next();
   } catch (error) {

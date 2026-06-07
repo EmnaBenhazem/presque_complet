@@ -771,7 +771,7 @@ const EnseignantDashboard = () => {
             </Typography>
             {enseignantData?.etablissement && (
               <Box
-                onClick={() => navigate('/dashboard/enseignant/etudiants')}
+                onClick={() => navigate('/dashboard/enseignant/etablissement')}
                 sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5, cursor: 'pointer', width: 'fit-content' }}
               >
                 <span style={{ fontSize: '0.85rem' }}>🏫</span>

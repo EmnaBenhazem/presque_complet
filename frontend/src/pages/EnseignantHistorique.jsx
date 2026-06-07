@@ -10,7 +10,7 @@ import {
 import {
   ExpandMore, ExpandLess, ArrowBack,
   TrendingUp, TrendingDown, TrendingFlat, Refresh,
-  FileDownload, PictureAsPdf,
+  FileDownload, PictureAsPdf, FilterList,
 } from '@mui/icons-material';
 import api from '../services/api';
 
@@ -179,6 +179,9 @@ export default function EnseignantHistorique() {
   const [filterStatut, setFilterStatut]     = useState('');
   const [filterGroupe, setFilterGroupe]     = useState('');
   const [sortBy, setSortBy]                 = useState('moy');
+  // Filtres réellement appliqués (validés via le bouton « Charger »)
+  const EMPTY_APPLIED = { niveau: '', annee: '', semestre: '', statut: '', groupe: '', search: '', sort: 'moy' };
+  const [appliedFilters, setAppliedFilters] = useState(EMPTY_APPLIED);
 
   useEffect(() => {
     api.get('/enseignant/dashboard/filters')
@@ -323,24 +326,41 @@ export default function EnseignantHistorique() {
     ? (NIVEAU_TO_SEMESTRES[filterNiveau] || [])
     : [1, 2, 3, 4, 5, 6];
 
-  // Filtered + sorted student list
+  // Appliquer les filtres saisis (déclenché par le bouton « Charger »)
+  const handleApplyFilters = () => {
+    setAppliedFilters({
+      niveau: filterNiveau, annee: filterAnnee, semestre: filterSemestre,
+      statut: filterStatut, groupe: filterGroupe, search: searchTerm, sort: sortBy,
+    });
+    setExpandedStu(null);
+  };
+
+  // Y a-t-il des filtres saisis non encore appliqués ?
+  const filtersDirty =
+    appliedFilters.niveau !== filterNiveau || appliedFilters.annee !== filterAnnee ||
+    appliedFilters.semestre !== filterSemestre || appliedFilters.statut !== filterStatut ||
+    appliedFilters.groupe !== filterGroupe || appliedFilters.search !== searchTerm ||
+    appliedFilters.sort !== sortBy;
+
+  // Filtered + sorted student list (selon les filtres APPLIQUÉS)
   const filtered = useMemo(() => {
+    const { niveau, annee, semestre, statut, groupe, search, sort } = appliedFilters;
     let list = students.filter(s => {
-      const matchSearch   = !searchTerm    || `${s.nom} ${s.prenom}`.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchNiveau   = !filterNiveau   || s.semestres.some(sem => sem.niveau === filterNiveau);
-      const matchAnnee    = !filterAnnee    || s.semestres.some(sem => sem.annee_academique === filterAnnee);
-      const matchSemestre = !filterSemestre || s.semestres.some(sem => String(sem.semestre) === filterSemestre);
-      const matchStatut   = !filterStatut   || s.semestres.some(sem => sem.statut === filterStatut);
-      const matchGroupe   = !filterGroupe   || s.groupe === filterGroupe;
+      const matchSearch   = !search   || `${s.nom} ${s.prenom}`.toLowerCase().includes(search.toLowerCase());
+      const matchNiveau   = !niveau   || s.semestres.some(sem => sem.niveau === niveau);
+      const matchAnnee    = !annee    || s.semestres.some(sem => sem.annee_academique === annee);
+      const matchSemestre = !semestre || s.semestres.some(sem => String(sem.semestre) === semestre);
+      const matchStatut   = !statut   || s.semestres.some(sem => sem.statut === statut);
+      const matchGroupe   = !groupe   || s.groupe === groupe;
       return matchSearch && matchNiveau && matchAnnee && matchSemestre && matchStatut && matchGroupe;
     });
-    switch (sortBy) {
+    switch (sort) {
       case 'trend': return [...list].sort((a, b) => (b.trend ?? -99) - (a.trend ?? -99));
       case 'abs':   return [...list].sort((a, b) => (b.absTotal || 0) - (a.absTotal || 0));
       case 'name':  return [...list].sort((a, b) => a.nom.localeCompare(b.nom));
       default:      return [...list].sort((a, b) => (b.moyenneGlobale || 0) - (a.moyenneGlobale || 0));
     }
-  }, [students, searchTerm, sortBy, filterNiveau, filterAnnee, filterSemestre, filterStatut, filterGroupe]);
+  }, [students, appliedFilters]);
 
   return (
     <Box sx={{ pb: 4 }}>
@@ -454,7 +474,7 @@ export default function EnseignantHistorique() {
         <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
           <TextField select size="small" label="Spécialité" sx={{ minWidth: 240 }}
             value={selectedSpec}
-            onChange={e => { setSelectedSpec(e.target.value); setExpandedStu(null); setFilterNiveau(''); setFilterAnnee(''); setFilterSemestre(''); setFilterStatut(''); setFilterGroupe(''); setExpandedStu(null); }}>
+            onChange={e => { setSelectedSpec(e.target.value); setExpandedStu(null); setFilterNiveau(''); setFilterAnnee(''); setFilterSemestre(''); setFilterStatut(''); setFilterGroupe(''); setSearchTerm(''); setSortBy('moy'); setAppliedFilters(EMPTY_APPLIED); }}>
             {specialites.map(m => (
               <MenuItem key={m.id_specialite} value={m.id_specialite}>{m.nom_specialite}</MenuItem>
             ))}
@@ -516,9 +536,30 @@ export default function EnseignantHistorique() {
             <MenuItem value="abs">Absences ↓</MenuItem>
             <MenuItem value="name">Nom A→Z</MenuItem>
           </TextField>
-          {(filterNiveau || filterAnnee || filterSemestre || filterStatut || filterGroupe || searchTerm) && (
+          <Button
+            variant="contained"
+            onClick={handleApplyFilters}
+            disabled={loading || students.length === 0}
+            startIcon={<FilterList sx={{ fontSize: 18 }} />}
+            sx={{
+              borderRadius: '12px', textTransform: 'none', fontWeight: 700, px: 2.5, height: 40,
+              background: 'linear-gradient(135deg, #1A3A6B 0%, #4D9FFF 100%)',
+              boxShadow: filtersDirty ? '0 3px 14px rgba(26,58,107,0.45)' : '0 3px 12px rgba(26,58,107,0.25)',
+              ...(filtersDirty && { animation: 'none' }),
+              '&:hover': { boxShadow: '0 5px 18px rgba(26,58,107,0.4)', transform: 'translateY(-1px)' },
+              '&:disabled': { background: '#E5E7EB', color: '#9CA3AF', boxShadow: 'none' },
+              transition: 'all 0.2s',
+            }}
+          >
+            {filtersDirty ? 'Charger le filtrage' : 'Charger'}
+          </Button>
+          {(filterNiveau || filterAnnee || filterSemestre || filterStatut || filterGroupe || searchTerm || sortBy !== 'moy') && (
             <Button size="small" variant="text"
-              onClick={() => { setFilterNiveau(''); setFilterAnnee(''); setFilterSemestre(''); setFilterStatut(''); setFilterGroupe(''); setSearchTerm(''); }}
+              onClick={() => {
+                setFilterNiveau(''); setFilterAnnee(''); setFilterSemestre('');
+                setFilterStatut(''); setFilterGroupe(''); setSearchTerm(''); setSortBy('moy');
+                setAppliedFilters(EMPTY_APPLIED); setExpandedStu(null);
+              }}
               sx={{ textTransform: 'none', fontSize: '0.78rem', color: C.danger, fontWeight: 700 }}>
               Réinitialiser
             </Button>
@@ -542,8 +583,9 @@ export default function EnseignantHistorique() {
       {/* Student list */}
       {filtered.map(stu => {
         const isExpanded = expandedStu === stu.id;
-        const displayedSemestres = filterNiveau
-          ? stu.semestres.filter(s => s.niveau === filterNiveau)
+        const activeNiveau = appliedFilters.niveau;
+        const displayedSemestres = activeNiveau
+          ? stu.semestres.filter(s => s.niveau === activeNiveau)
           : stu.semestres;
 
         return (
@@ -568,8 +610,8 @@ export default function EnseignantHistorique() {
                   )}
                   <span>
                     {stu.semestres.length} semestre{stu.semestres.length > 1 ? 's' : ''}
-                    {filterNiveau && displayedSemestres.length !== stu.semestres.length
-                      ? ` · ${displayedSemestres.length} en ${filterNiveau}` : ''}
+                    {activeNiveau && displayedSemestres.length !== stu.semestres.length
+                      ? ` · ${displayedSemestres.length} en ${activeNiveau}` : ''}
                   </span>
                 </Typography>
               </Box>
@@ -580,7 +622,7 @@ export default function EnseignantHistorique() {
                   <Grid item xs={4} key={lbl}>
                     <Box sx={{ textAlign: 'center' }}>
                       <Typography sx={{ fontSize: '0.65rem', fontWeight: 700,
-                        color: filterNiveau === lbl ? C.purple : '#9CA3AF', mb: 0.2 }}>{lbl}</Typography>
+                        color: activeNiveau === lbl ? C.purple : '#9CA3AF', mb: 0.2 }}>{lbl}</Typography>
                       <MoyenneChip moy={val} />
                     </Box>
                   </Grid>
@@ -612,9 +654,9 @@ export default function EnseignantHistorique() {
             {/* Expanded semestres — filtered by niveau if active */}
             <Collapse in={isExpanded}>
               <CardContent sx={{ px: 3, pt: 0, pb: 2 }}>
-                {filterNiveau && displayedSemestres.length === 0 ? (
+                {activeNiveau && displayedSemestres.length === 0 ? (
                   <Typography sx={{ py: 2, color: '#9CA3AF', textAlign: 'center', fontSize: '0.85rem' }}>
-                    Aucun semestre {filterNiveau} pour cet étudiant.
+                    Aucun semestre {activeNiveau} pour cet étudiant.
                   </Typography>
                 ) : (
                   <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5 }}>

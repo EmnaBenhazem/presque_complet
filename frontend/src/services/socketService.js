@@ -36,6 +36,11 @@ class SocketService {
 
         this.socket.emit("join-role", roleUpper);
       }
+
+      // Rejoindre la room personnelle pour les notifications ciblées
+      if (user.numero_utilisateur) {
+        this.socket.emit("join-user", user.numero_utilisateur);
+      }
     });
 
     this.socket.on("disconnect", () => {

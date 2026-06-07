@@ -143,9 +143,10 @@ exports.createEtablissement = async (req, res) => {
     });
 
     if (existing) {
-      return res.status(400).json({
+      return res.status(409).json({
         success: false,
         message: "Un établissement avec ce code existe déjà",
+        code_etablissement,
       });
     }
 
@@ -1522,7 +1523,7 @@ exports.archiveDepartement = async (req, res) => {
   const t = await sequelize.transaction();
   try {
     const { id } = req.params;
-    const { password, reason = '', cascade = true } = req.body || {};
+    const { password, reason = '', cascade = false } = req.body || {};
     const actor = req.user?.numero_utilisateur || req.user?.id || null;
 
     if (!password) {
@@ -1553,6 +1554,27 @@ exports.archiveDepartement = async (req, res) => {
     if (!dept) {
       await t.rollback();
       return res.status(404).json({ success: false, message: 'Département non trouvé' });
+    }
+
+    // 2bis) Contrôle de dépendance : spécialités actives rattachées au département.
+    // Sans archivage en cascade explicite (cascade=true), on BLOQUE avec 409 + la liste.
+    const specialitesActives = await sequelize.query(
+      `SELECT s.id_specialite, s.nom_specialite, s.code_specialite
+       FROM specialite s
+       JOIN niveau n ON s.id_niveau = n.id_niveau
+       WHERE n.id_departement = :id
+         AND (s.archived IS NULL OR s.archived = false)
+       ORDER BY s.nom_specialite`,
+      { replacements: { id }, type: sequelize.QueryTypes.SELECT, transaction: t }
+    );
+    if (specialitesActives.length > 0 && cascade !== true) {
+      await t.rollback();
+      return res.status(409).json({
+        success: false,
+        message: `Archivage impossible : ${specialitesActives.length} spécialité(s) active(s) rattachée(s) à ce département. Archivez-les d'abord, ou relancez avec "cascade": true pour les archiver automatiquement.`,
+        count: specialitesActives.length,
+        specialites_actives: specialitesActives,
+      });
     }
 
     // 3) Cascade : archiver les spécialités actives du dept
